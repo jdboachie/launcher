@@ -1,0 +1,167 @@
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+
+namespace Launcher;
+
+public partial class App : Application
+{
+    private static readonly object Gate = new();
+    private static readonly TimeSpan IndexMaxAge = TimeSpan.FromMinutes(1);
+
+    private static MainWindow? _window;
+    private static DispatcherQueue? _queue;
+    private static HotKey? _hotKey;
+    private static bool _indexing;
+    private static DateTime _indexedAt;
+
+    internal static string DataFolder { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Launcher");
+
+    internal static string SettingsPath => Path.Combine(DataFolder, "settings.json");
+
+    private static string UsagePath => Path.Combine(DataFolder, "usage.json");
+
+    private static string AppListPath => Path.Combine(DataFolder, "apps.json");
+
+    internal static AppSettings Settings { get; } = SettingsFile.Load(SettingsPath);
+
+    internal static UsageBook Usage { get; } = UsageBook.Load(UsagePath);
+
+    public App()
+    {
+        InitializeComponent();
+        UnhandledException += (_, e) =>
+        {
+            Log(e.Exception);
+            e.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log(e.ExceptionObject as Exception);
+    }
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        var window = new MainWindow();
+        var queue = DispatcherQueue.GetForCurrentThread();
+        lock (Gate)
+        {
+            _window = window;
+            _queue = queue;
+        }
+
+        // Last run's list first, so the launcher is useful at once; then a fresh read in the background.
+        if (AppListFile.Load(AppListPath) is { Count: > 0 } known) window.SetApps(known);
+        RefreshApps();
+
+        var hotKeyReady = false;
+        if (!Shortcut.TryParse(Settings.Hotkey, out var shortcut))
+        {
+            window.Notice = $"\"{Settings.Hotkey}\" isn't a shortcut. Fix \"Hotkey\" in settings.json.";
+        }
+        else
+        {
+            _hotKey = new HotKey(shortcut, () => queue.TryEnqueue(window.Toggle));
+            hotKeyReady = _hotKey.Start();
+            if (!hotKeyReady) window.Notice = $"{Settings.Hotkey} is taken by another app. Change \"Hotkey\" in settings.json.";
+        }
+
+        Task.Run(() => StartWithWindows.Apply(Settings.StartWithWindows));
+
+        if (Program.StartedInBackground && hotKeyReady) window.WarmUp();
+        else window.ShowLauncher();
+    }
+
+    /// <summary>Reads the Start menu's apps again if the list is over a minute old. Called each time the launcher opens.</summary>
+    internal static void RefreshAppsIfStale()
+    {
+        if (DateTime.UtcNow - _indexedAt > IndexMaxAge) RefreshApps();
+    }
+
+    private static async void RefreshApps()
+    {
+        if (_indexing) return;
+        _indexing = true;
+        try
+        {
+            var apps = await AppIndex.Load();
+            _indexedAt = DateTime.UtcNow;
+            _window?.SetApps(apps);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    AppListFile.Save(AppListPath, apps);
+                }
+                catch (Exception e)
+                {
+                    Log(e);
+                }
+            });
+        }
+        catch (Exception e)
+        {
+            Log(e);
+        }
+        finally
+        {
+            _indexing = false;
+        }
+    }
+
+    internal static void OnRedirected()
+    {
+        lock (Gate)
+        {
+            if (_window is { } window && _queue is { } queue) queue.TryEnqueue(window.ShowLauncher);
+        }
+    }
+
+    internal static void RecordLaunch(string id)
+    {
+        Usage.Record(id, DateTime.Now);
+        Task.Run(() =>
+        {
+            try
+            {
+                lock (Gate) Usage.Save(UsagePath);
+            }
+            catch (Exception e)
+            {
+                Log(e);
+            }
+        });
+    }
+
+    internal static void SetStartWithWindows(bool enabled)
+    {
+        Settings.StartWithWindows = enabled;
+        try
+        {
+            SettingsFile.Save(SettingsPath, Settings);
+        }
+        catch (Exception e)
+        {
+            Log(e);
+        }
+        Task.Run(() => StartWithWindows.Apply(enabled));
+    }
+
+    internal static void Quit()
+    {
+        _hotKey?.Dispose();
+        _window?.Quit();
+        Current.Exit();
+    }
+
+    internal static void Log(Exception? error)
+    {
+        try
+        {
+            Directory.CreateDirectory(DataFolder);
+            File.AppendAllText(Path.Combine(DataFolder, "crash.log"),
+                $"{DateTime.Now:O}{Environment.NewLine}{error}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
+    }
+}

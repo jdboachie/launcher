@@ -1,0 +1,39 @@
+namespace Launcher;
+
+public enum EntryKind
+{
+    App,
+    Command,
+}
+
+/// <summary>Something the launcher can open: an app (its id is its Start menu parsing name) or a built-in command.</summary>
+public sealed record AppEntry(string Id, string Name, EntryKind Kind = EntryKind.App);
+
+public static class Ranking
+{
+    /// <summary>
+    /// Empty query: apps you use, most first, then every other app A–Z (commands only show when searched).
+    /// Otherwise: matches, by how well they match plus how much you use them.
+    /// </summary>
+    public static List<AppEntry> Rank(string query, IReadOnlyList<AppEntry> entries, UsageBook usage, DateTime now)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return entries
+                .Where(e => e.Kind == EntryKind.App)
+                .OrderByDescending(e => usage.Bonus(e.Id, now))
+                .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        return entries
+            .Select(e => (Entry: e, Score: Matcher.Score(query, e.Name)))
+            .Where(m => m.Score > 0)
+            .Select(m => (m.Entry, Total: m.Score + usage.Bonus(m.Entry.Id, now) - (m.Entry.Kind == EntryKind.Command ? 5 : 0)))
+            .OrderByDescending(m => m.Total)
+            .ThenBy(m => m.Entry.Name.Length)
+            .ThenBy(m => m.Entry.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(m => m.Entry)
+            .ToList();
+    }
+}
