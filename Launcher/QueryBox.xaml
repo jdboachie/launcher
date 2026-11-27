@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The search field. The text is an ordinary TextBlock (see QueryBox.xaml.cs for why); the placeholder sets the height. -->
+<UserControl
+    x:Class="Launcher.QueryBox"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="True"
+    UseSystemFocusVisuals="False">
+
+    <Grid x:Name="Surface" Background="Transparent" SizeChanged="Surface_SizeChanged">
+        <TextBlock x:Name="Placeholder"
+                   FontSize="18"
+                   TextWrapping="NoWrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   IsHitTestVisible="False" />
+        <Canvas IsHitTestVisible="False">
+            <TextBlock x:Name="Display" FontSize="18" TextWrapping="NoWrap">
+                <TextBlock.TextHighlighters>
+                    <TextHighlighter x:Name="SelectionHighlight"
+                                     Background="{ThemeResource TextControlSelectionHighlightColor}"
+                                     Foreground="White" />
+                </TextBlock.TextHighlighters>
+                <Run x:Name="Line" />
+            </TextBlock>
+            <Rectangle x:Name="Caret" Fill="{ThemeResource TextFillColorPrimaryBrush}" Visibility="Collapsed" />
+        </Canvas>
+    </Grid>
+</UserControl>

@@ -16,7 +16,12 @@ internal static class Native
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_TOOLWINDOW = 0x80;
     private const long WS_EX_APPWINDOW = 0x40000;
+    private static readonly IntPtr HWND_TOPMOST = -1;
+    private const uint SWP_NOSIZE = 0x1;
+    private const uint SWP_NOMOVE = 0x2;
+    private const uint SWP_NOACTIVATE = 0x10;
     private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
+    private const int DWMWA_CLOAK = 13;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const int DWMWCP_ROUND = 2;
 
@@ -69,6 +74,15 @@ internal static class Native
         SetForegroundWindow(hwnd);
     }
 
+    /// <summary>
+    /// Makes the window topmost, in front of the other topmost windows such as a video's picture in picture.
+    /// Only works once the window has the foreground: a background process asking for this gets its window put
+    /// behind the foreground window instead, which is why OverlappedPresenter.IsAlwaysOnTop alone doesn't
+    /// hold when the launcher starts in the background at sign-in.
+    /// </summary>
+    public static void PutOnTop(IntPtr hwnd) =>
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+
     public static void HideFromTaskbar(IntPtr hwnd)
     {
         var style = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
@@ -86,6 +100,16 @@ internal static class Native
     {
         var disabled = 1;
         _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref disabled, sizeof(int));
+    }
+
+    /// <summary>
+    /// Cloaked, the window can't be seen but "is still composed by DWM" (DWMWA_CLOAK): it stays shown, so XAML
+    /// keeps it rendered, and uncloaking it puts finished content on screen in the same frame.
+    /// </summary>
+    public static void Cloak(IntPtr hwnd, bool cloaked)
+    {
+        var value = cloaked ? 1 : 0;
+        _ = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref value, sizeof(int));
     }
 
     /// <summary>The display scale (1.0 = 100%) of the monitor under the pointer.</summary>
@@ -106,6 +130,9 @@ internal static class Native
     public static extern int GetMessage(out MSG message, IntPtr hwnd, uint filterMin, uint filterMax);
 
     [DllImport("user32.dll")]
+    public static extern IntPtr DispatchMessage(ref MSG message);
+
+    [DllImport("user32.dll")]
     public static extern bool PeekMessage(out MSG message, IntPtr hwnd, uint filterMin, uint filterMax, uint remove);
 
     [DllImport("user32.dll")]
@@ -114,11 +141,23 @@ internal static class Native
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
 
+    [DllImport("kernel32.dll")]
+    public static extern bool CloseHandle(IntPtr handle);
+
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hwnd);
 
     [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
     public static extern bool AllowSetForegroundWindow(int processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, INPUT[] inputs, int size);
@@ -137,6 +176,10 @@ internal static class Native
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
     private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
+
+    /// <summary>Blocks until DWM's next present, by which time everything already submitted is on screen.</summary>
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);

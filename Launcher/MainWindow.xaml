@@ -10,24 +10,23 @@
             <RowDefinition Height="56" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="38" />
+            <RowDefinition Height="64" />
         </Grid.RowDefinitions>
 
-        <Grid Padding="20,0" ColumnSpacing="14">
+        <!-- Two lines run down the window: the search glyph, app icons and account picture are centred 32px in;
+             the query and app names start 58px in. -->
+        <Grid Padding="24,0" ColumnSpacing="18">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <FontIcon Glyph="&#xE721;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <TextBox x:Name="Query"
-                     Grid.Column="1"
-                     Style="{StaticResource QueryBoxStyle}"
-                     PlaceholderText="Search apps…"
-                     IsSpellCheckEnabled="False"
-                     IsTextPredictionEnabled="False"
-                     AutomationProperties.Name="Search apps"
-                     TextChanged="Query_TextChanged"
-                     PreviewKeyDown="Query_PreviewKeyDown" />
+            <local:QueryBox x:Name="Query"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            PlaceholderText="Search apps…"
+                            AutomationProperties.Name="Search apps"
+                            PreviewKeyDown="Query_PreviewKeyDown" />
         </Grid>
 
         <Border Grid.Row="1" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
@@ -55,6 +54,9 @@
                         </Grid.ColumnDefinitions>
                         <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28" />
                         <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Visibility="{x:Bind GlyphVisibility}" />
+                        <Rectangle Width="6" Style="{StaticResource RunIndicatorStyle}"
+                                   Fill="{ThemeResource TextFillColorTertiaryBrush}"
+                                   Visibility="{x:Bind RunningVisibility, Mode=OneWay}" />
                         <TextBlock Grid.Column="1"
                                    Text="{x:Bind Name, Mode=OneWay}"
                                    FontSize="14"
@@ -79,23 +81,74 @@
                    VerticalAlignment="Center"
                    Visibility="Collapsed" />
 
+        <!-- Like Start's: your account on the left, then the launcher's menu and power. Buttons sit 8px in, as the rows do. -->
         <Grid Grid.Row="3"
-              Padding="20,0,14,0"
-              ColumnSpacing="12"
+              Padding="8,0"
+              ColumnSpacing="2"
+              Background="{ThemeResource FooterBrush}"
               BorderThickness="0,1,0,0"
               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="Status" Style="{StaticResource CaptionStyle}" TextTrimming="CharacterEllipsis" />
-            <StackPanel x:Name="ActionHint" Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <TextBlock x:Name="ActionLabel" Text="Open Application" Style="{StaticResource CaptionStyle}"
-                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                <Border Style="{StaticResource KeycapStyle}">
-                    <FontIcon Glyph="&#xE751;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Border>
-            </StackPanel>
+
+            <Button x:Name="AccountButton" Style="{StaticResource FooterButtonStyle}" Width="48"
+                    AutomationProperties.Name="Account">
+                <PersonPicture x:Name="Picture" Width="32" Height="32" />
+                <Button.Flyout>
+                    <MenuFlyout Placement="TopEdgeAlignedLeft" ShouldConstrainToRootBounds="False" Closed="Flyout_Closed">
+                        <MenuFlyoutItem Text="Change account settings" Click="AccountSettings_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE713;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Lock" Click="Lock_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72E;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Sign out" Click="SignOut_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xF3B1;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+
+            <TextBlock x:Name="NoticeText" Grid.Column="1" Margin="8,0" Style="{StaticResource CaptionStyle}"
+                       TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+
+            <Button x:Name="MoreButton" Grid.Column="2" Style="{StaticResource FooterButtonStyle}" AutomationProperties.Name="Launcher"
+                    ToolTipService.ToolTip="Launcher">
+                <FontIcon Glyph="&#xE712;" FontSize="16" />
+                <Button.Flyout>
+                    <MenuFlyout Placement="TopEdgeAlignedRight" ShouldConstrainToRootBounds="False" Closed="Flyout_Closed">
+                        <MenuFlyoutItem Text="Launcher settings" Click="LauncherSettings_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE713;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Text="Quit Launcher" Click="Quit_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE711;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+
+            <Button x:Name="PowerButton" Grid.Column="3" Style="{StaticResource FooterButtonStyle}" AutomationProperties.Name="Power"
+                    ToolTipService.ToolTip="Power">
+                <FontIcon Glyph="&#xE7E8;" FontSize="16" />
+                <Button.Flyout>
+                    <MenuFlyout Placement="TopEdgeAlignedRight" ShouldConstrainToRootBounds="False" Closed="Flyout_Closed">
+                        <MenuFlyoutItem Text="Sleep" Click="Sleep_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE708;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Shut down" Click="ShutDown_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7E8;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Restart" Click="Restart_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE777;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
         </Grid>
     </Grid>
 </Window>

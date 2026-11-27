@@ -3,6 +3,7 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
@@ -16,6 +17,7 @@ public sealed partial class MainWindow : Window
     private const int WidthDips = 680;
     private const int HeightDips = 476;
     private const int PageRows = 8;
+    private const int PictureDips = 32;
 
     private const string QuitId = "launcher:quit";
     private const string StartupId = "launcher:startup";
@@ -25,8 +27,12 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, ResultItem> _items = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<AppEntry> _entries = [];
     private readonly ResultItem _startupCommand;
+    private readonly RunningApps _runningApps;
+    private RunningSnapshot _running = RunningSnapshot.None;
     private bool _quitting;
-    private bool _warming;
+    private bool _open;
+    private bool _rendered;
+    private IntPtr _previous;
     private string _notice = "";
 
     public MainWindow()
@@ -57,14 +63,41 @@ public sealed partial class MainWindow : Window
         };
         Activated += (_, e) =>
         {
-            if (e.WindowActivationState == WindowActivationState.Deactivated && !_warming) HideLauncher();
+            var active = e.WindowActivationState != WindowActivationState.Deactivated;
+            Query.WindowActivated(active);
+            if (!active)
+            {
+                // Something else was clicked and has the focus already; just get out of the way.
+                HideLauncher(returnFocus: false);
+            }
+            else
+            {
+                // Also here, not only in ShowLauncher: on the very first open the box isn't loaded yet when that runs.
+                Query.Focus(FocusState.Programmatic);
+            }
         };
+        Query.TextChanged += (_, _) => Refresh();
+        Query.MenuClosed += Flyout_Closed;
 
         AddCommand(new AppEntry(QuitId, "Quit Launcher", EntryKind.Command), "");
         AddCommand(new AppEntry(SettingsId, "Open Launcher Settings", EntryKind.Command), "");
         _startupCommand = AddCommand(new AppEntry(StartupId, "Start Launcher with Windows", EntryKind.Command), "");
         UpdateStartupCommand();
         Refresh();
+        _runningApps = new RunningApps(snapshot => DispatcherQueue.TryEnqueue(() =>
+        {
+            _running = snapshot;
+            if (_open) UpdateRunning();
+        }));
+        _ = LoadAccount();
+        // Menus get desktop acrylic of their own, as Start's do; in-window acrylic would have only this
+        // window's transparent background to blur. A backdrop needs the menu in its own popup window.
+        foreach (var flyout in Menus) flyout.SystemBackdrop = new AcrylicBackdrop();
+        // Focusing activates the window, so only when it's opening, never while it warms up out of sight.
+        Root.Loaded += (_, _) =>
+        {
+            if (_open) Query.Focus(FocusState.Programmatic);
+        };
     }
 
     /// <summary>Shown in the footer while there's nothing more pressing, such as the hotkey being taken.</summary>
@@ -80,57 +113,128 @@ public sealed partial class MainWindow : Window
 
     public void Toggle()
     {
-        if (AppWindow.IsVisible && !_warming) HideLauncher();
+        if (_open) HideLauncher();
         else ShowLauncher();
     }
 
+    /// <summary>
+    /// Puts the launcher in front, centred on the monitor under the pointer. Between opens the window stays shown
+    /// but cloaked (see <see cref="Native.Cloak"/>), so its content is already rendered and appears with it.
+    /// </summary>
     public void ShowLauncher()
     {
-        _warming = false;
+        var foreground = Native.GetForegroundWindow();
+        if (foreground != _hwnd) _previous = foreground;
+        if (_open)
+        {
+            Native.BringToFront(_hwnd);
+            Native.PutOnTop(_hwnd);
+            return;
+        }
+
         var scale = Native.ScaleAtCursor(out var cursor);
         var work = DisplayArea.GetFromPoint(new PointInt32(cursor.X, cursor.Y), DisplayAreaFallback.Nearest).WorkArea;
         var place = Placement.Place(new Box(work.X, work.Y, work.Width, work.Height), Px(WidthDips), Px(HeightDips));
         var rect = new RectInt32(place.X, place.Y, place.Width, place.Height);
 
+        // Left on another virtual desktop, the shell keeps it cloaked there; failing a move, a real hide and show brings it here.
+        if (AppWindow.IsVisible && !VirtualDesktops.BringTo(_hwnd, foreground)) HideWindow();
+
+        _open = true;
+        Native.Cloak(_hwnd, true);
         AppWindow.MoveAndResize(rect);
-        AppWindow.Show(activateWindow: true);
+        if (!AppWindow.IsVisible) AppWindow.Show(activateWindow: true);
         // Moving onto a monitor with another scale can resize the window once it's shown; put it back.
         if (AppWindow.Size.Width != rect.Width || AppWindow.Size.Height != rect.Height) AppWindow.MoveAndResize(rect);
         Native.BringToFront(_hwnd);
+        // Above everything, picture in picture included; Windows only grants that to the foreground window.
+        Native.PutOnTop(_hwnd);
         Query.Focus(FocusState.Programmatic);
+
+        // Changed running marks need a frame drawn before they show, like a window that hasn't rendered yet.
+        var marksChanged = UpdateRunning();
+        if (_rendered && !marksChanged) Native.Cloak(_hwnd, false);
+        else UncloakOnceRendered();
         App.RefreshAppsIfStale();
 
         int Px(int dips) => (int)Math.Round(dips * scale);
     }
 
     /// <summary>
-    /// Shows the window once off-screen and hides it, so XAML has laid out and rendered everything
-    /// before the first real open, which is then instant.
+    /// Shows the window cloaked, so XAML lays out and renders everything before the first open, which is then
+    /// as instant as every other. Used when started in the background, as at sign-in.
     /// </summary>
     public void WarmUp()
     {
-        _warming = true;
-        AppWindow.MoveAndResize(new RectInt32(-32000, -32000, WidthDips, HeightDips));
+        Native.Cloak(_hwnd, true);
         AppWindow.Show(activateWindow: false);
-        Root.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (!_warming) return;
-            _warming = false;
-            AppWindow.Hide();
-        });
+        UncloakOnceRendered();
     }
 
-    public void HideLauncher()
+    /// <summary>
+    /// Hides the launcher by cloaking it. With <paramref name="returnFocus"/>, the window you were in before it
+    /// opened gets the focus back (an invisible window mustn't keep it).
+    /// </summary>
+    public void HideLauncher(bool returnFocus = true)
     {
-        if (AppWindow.IsVisible) AppWindow.Hide();
-        // Start fresh next time; done now, while hidden, so the next open shows no stale frame.
+        if (!_open) return;
+        _open = false;
+        Native.Cloak(_hwnd, true);
+        foreach (var flyout in Menus) flyout.Hide();
+        Query.CloseMenu();
+        if (returnFocus) ReturnFocus();
+
+        // Start fresh next time; done now, while cloaked (still rendering), so the next open shows it finished.
         if (Query.Text.Length > 0) Query.Text = "";
         else Refresh();
+    }
+
+    private void ReturnFocus()
+    {
+        if (Native.GetForegroundWindow() == _hwnd && !(Native.IsWindow(_previous) && Native.SetForegroundWindow(_previous)))
+        {
+            // Nothing to hand the focus to; a real hide lets Windows pick the next window.
+            HideWindow();
+        }
+    }
+
+    /// <summary>A real hide: XAML stops rendering, so the next open waits for a fresh frame before uncloaking.</summary>
+    private void HideWindow()
+    {
+        _rendered = false;
+        AppWindow.Hide();
+    }
+
+    /// <summary>
+    /// Uncloaks (if the launcher is meant to be open) once the content has loaded and drawn a frame
+    /// (CompositionTarget.Rendered follows a frame; Rendering comes before one) and DWM has presented it (DwmFlush).
+    /// Only for a window that hasn't been rendered yet: between opens it stays rendered, and uncloaks at once.
+    /// </summary>
+    private void UncloakOnceRendered()
+    {
+        // Handling Rendering keeps frames coming until we're done, even with nothing changing on screen.
+        CompositionTarget.Rendering += KeepRendering;
+        CompositionTarget.Rendered += OnRendered;
+
+        void KeepRendering(object? sender, object e)
+        {
+        }
+
+        void OnRendered(object? sender, RenderedEventArgs e)
+        {
+            if (!Root.IsLoaded) return;
+            CompositionTarget.Rendering -= KeepRendering;
+            CompositionTarget.Rendered -= OnRendered;
+            _rendered = AppWindow.IsVisible;
+            Native.DwmFlush();
+            if (_open) Native.Cloak(_hwnd, false);
+        }
     }
 
     public void Quit()
     {
         _quitting = true;
+        _runningApps.Dispose();
         Close();
     }
 
@@ -159,6 +263,7 @@ public sealed partial class MainWindow : Window
         }
         _entries.AddRange(commands);
         foreach (var gone in _items.Keys.Where(id => !keep.Contains(id)).ToList()) _items.Remove(gone);
+        _runningApps.SetApps(new AppWindowMatcher(_entries));
 
         Refresh();
 
@@ -166,6 +271,21 @@ public sealed partial class MainWindow : Window
         var order = Ranking.Rank("", _entries, App.Usage, DateTime.Now);
         var position = order.Select((e, i) => (e.Id, i)).ToDictionary(p => p.Id, p => p.i, StringComparer.OrdinalIgnoreCase);
         foreach (var item in added.OrderBy(i => position.GetValueOrDefault(i.Id, int.MaxValue))) AppIcons.Fill(item);
+    }
+
+    /// <summary>Marks the apps with windows open, from the latest look. True if any mark changed.</summary>
+    private bool UpdateRunning()
+    {
+        var changed = false;
+        foreach (var item in _items.Values)
+        {
+            var running = _running.Apps.ContainsKey(item.Id);
+            if (item.IsRunning == running) continue;
+            item.IsRunning = running;
+            changed = true;
+        }
+        if (changed) UpdateFooter();
+        return changed;
     }
 
     private ResultItem AddCommand(AppEntry entry, string glyph)
@@ -186,23 +306,24 @@ public sealed partial class MainWindow : Window
         UpdateFooter();
     }
 
+    /// <summary>The footer only has words when something needs saying: a problem with the shortcut, or the first read of Start.</summary>
     private void UpdateFooter()
     {
-        var selected = Results.SelectedItem as ResultItem;
-        ActionHint.Visibility = selected is null ? Visibility.Collapsed : Visibility.Visible;
-        ActionLabel.Text = selected?.Entry.Kind == EntryKind.Command ? "Run Command" : "Open Application";
-        Status.Text = _notice.Length > 0 ? _notice
-            : HasApps ? $"{_entries.Count(e => e.Kind == EntryKind.App)} apps"
-            : "Reading apps…";
+        NoticeText.Text = _notice.Length > 0 ? _notice : HasApps ? "" : "Reading apps…";
+        NoticeText.Visibility = NoticeText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private IEnumerable<FlyoutBase> Menus =>
+        new[] { AccountButton, MoreButton, PowerButton }.Select(b => b.Flyout).OfType<FlyoutBase>();
 
     private bool HasApps => _entries.Any(e => e.Kind == EntryKind.App);
 
-    private void Query_TextChanged(object sender, TextChangedEventArgs e) => Refresh();
+    private static bool CtrlDown() =>
+        (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & CoreVirtualKeyStates.Down) != 0;
 
     private void Query_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        var ctrl = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & CoreVirtualKeyStates.Down) != 0;
+        var ctrl = CtrlDown();
         switch (e.Key)
         {
             case VirtualKey.Down:
@@ -222,7 +343,7 @@ public sealed partial class MainWindow : Window
                 Move(-PageRows);
                 break;
             case VirtualKey.Enter:
-                if (Results.SelectedItem is ResultItem item) Open(item);
+                if (Results.SelectedItem is ResultItem item) Open(item, newWindow: ctrl);
                 break;
             case VirtualKey.Escape:
                 if (Query.Text.Length > 0) Query.Text = "";
@@ -252,10 +373,14 @@ public sealed partial class MainWindow : Window
 
     private void Results_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is ResultItem item) Open(item);
+        if (e.ClickedItem is ResultItem item) Open(item, newWindow: CtrlDown());
     }
 
-    private void Open(ResultItem item)
+    /// <summary>
+    /// Runs a command, or opens an app. An app with windows open is switched to, as from the taskbar, unless
+    /// <paramref name="newWindow"/> (Ctrl) asks for it to be started again.
+    /// </summary>
+    private void Open(ResultItem item, bool newWindow = false)
     {
         switch (item.Id)
         {
@@ -267,13 +392,22 @@ public sealed partial class MainWindow : Window
                 UpdateStartupCommand();
                 return;
             case SettingsId:
-                HideLauncher();
-                Run(OpenSettingsFile);
+                HideThen(OpenSettingsFile);
                 return;
         }
 
-        HideLauncher();
         App.RecordLaunch(item.Id);
+        if (!newWindow && _running.Apps.TryGetValue(item.Id, out var window))
+        {
+            HideLauncher(returnFocus: false);
+            if (RunningApps.SwitchTo(window)) return;
+            // Closed since the launcher opened: start it instead.
+            ReturnFocus();
+        }
+        else
+        {
+            HideLauncher();
+        }
         Run(() => AppIndex.Launch(item.Id));
     }
 
@@ -303,4 +437,55 @@ public sealed partial class MainWindow : Window
     });
 
     private void UpdateStartupCommand() => _startupCommand.Detail = App.Settings.StartWithWindows ? "On" : "Off";
+
+    private async Task LoadAccount()
+    {
+        try
+        {
+            var (name, picture) = await Account.Load(PictureDips);
+            if (name is not null)
+            {
+                Picture.DisplayName = name;
+                ToolTipService.SetToolTip(AccountButton, name);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AccountButton, name);
+            }
+            if (picture is not null) Picture.ProfilePicture = picture;
+        }
+        catch (Exception e)
+        {
+            // No picture or name: the circle stays the generic person.
+            App.Log(e);
+        }
+    }
+
+    // ---- Footer menus ----
+
+    private void Flyout_Closed(object? sender, object e)
+    {
+        if (_open) Query.Focus(FocusState.Programmatic);
+    }
+
+    private void AccountSettings_Click(object sender, RoutedEventArgs e) => HideThen(() =>
+        Process.Start(new ProcessStartInfo("ms-settings:yourinfo") { UseShellExecute = true })?.Dispose());
+
+    private void Lock_Click(object sender, RoutedEventArgs e) => HideThen(Power.Lock);
+
+    private void SignOut_Click(object sender, RoutedEventArgs e) => HideThen(Power.SignOut);
+
+    private void Sleep_Click(object sender, RoutedEventArgs e) => HideThen(Power.Sleep);
+
+    private void ShutDown_Click(object sender, RoutedEventArgs e) => HideThen(Power.ShutDown);
+
+    private void Restart_Click(object sender, RoutedEventArgs e) => HideThen(Power.Restart);
+
+    private void LauncherSettings_Click(object sender, RoutedEventArgs e) => HideThen(OpenSettingsFile);
+
+    private void Quit_Click(object sender, RoutedEventArgs e) => App.Quit();
+
+    /// <summary>Gets out of the way first, then does it off the UI thread (sleeping, for one, only returns on wake).</summary>
+    private void HideThen(Action action)
+    {
+        HideLauncher();
+        Run(action);
+    }
 }

@@ -13,12 +13,12 @@
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="RowHoverBrush" Color="#0A000000" />
                     <SolidColorBrush x:Key="RowSelectedBrush" Color="#14000000" />
-                    <SolidColorBrush x:Key="KeycapBrush" Color="#0F000000" />
+                    <SolidColorBrush x:Key="FooterBrush" Color="#06000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="RowHoverBrush" Color="#0DFFFFFF" />
                     <SolidColorBrush x:Key="RowSelectedBrush" Color="#1AFFFFFF" />
-                    <SolidColorBrush x:Key="KeycapBrush" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="FooterBrush" Color="#24000000" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -26,40 +26,6 @@
 
             <Style TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource ContentControlThemeFontFamily}" />
-            </Style>
-
-            <!-- The search field: no box, no clear button, just text over the acrylic. -->
-            <Style x:Key="QueryBoxStyle" TargetType="TextBox">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="MinHeight" Value="0" />
-                <Setter Property="Padding" Value="0" />
-                <Setter Property="FontSize" Value="18" />
-                <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="TextBox">
-                            <Grid Background="Transparent">
-                                <ScrollViewer x:Name="ContentElement"
-                                              HorizontalScrollMode="Disabled"
-                                              VerticalScrollMode="Disabled"
-                                              HorizontalScrollBarVisibility="Hidden"
-                                              VerticalScrollBarVisibility="Hidden"
-                                              Padding="{TemplateBinding Padding}"
-                                              Foreground="{TemplateBinding Foreground}"
-                                              IsTabStop="False"
-                                              ZoomMode="Disabled"
-                                              AutomationProperties.AccessibilityView="Raw" />
-                                <TextBlock x:Name="PlaceholderTextContentPresenter"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           Padding="{TemplateBinding Padding}"
-                                           FontSize="{TemplateBinding FontSize}"
-                                           Text="{TemplateBinding PlaceholderText}"
-                                           IsHitTestVisible="False" />
-                            </Grid>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
             </Style>
 
             <!-- A result row: a rounded fill on hover and a stronger one when selected; no accent bar. -->
@@ -114,13 +80,55 @@
                 </Setter>
             </Style>
 
-            <Style x:Key="KeycapStyle" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource KeycapBrush}" />
-                <Setter Property="CornerRadius" Value="4" />
-                <Setter Property="Height" Value="22" />
-                <Setter Property="MinWidth" Value="24" />
-                <Setter Property="Padding" Value="6,0" />
+            <!-- A footer button: just its content, with the rows' hover and pressed fills. Clicking leaves the focus in the search box. -->
+            <Style x:Key="FooterButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="40" />
+                <Setter Property="MinWidth" Value="40" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Surface.Background" Value="{ThemeResource RowHoverBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter Content="{TemplateBinding Content}"
+                                                  Foreground="{TemplateBinding Foreground}"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- The line under a running app's icon, as on the taskbar. -->
+            <Style x:Key="RunIndicatorStyle" TargetType="Rectangle">
+                <Setter Property="Height" Value="3" />
+                <Setter Property="RadiusX" Value="1.5" />
+                <Setter Property="RadiusY" Value="1.5" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Bottom" />
+                <Setter Property="Margin" Value="0,0,0,2" />
             </Style>
 
             <Style x:Key="CaptionStyle" TargetType="TextBlock">

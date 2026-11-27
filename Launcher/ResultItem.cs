@@ -9,6 +9,7 @@ public sealed class ResultItem : INotifyPropertyChanged
 {
     private ImageSource? _icon;
     private string _detail;
+    private bool _isRunning;
 
     public ResultItem(AppEntry entry, string? glyph = null)
     {
@@ -49,6 +50,20 @@ public sealed class ResultItem : INotifyPropertyChanged
             Changed(nameof(Icon));
         }
     }
+
+    /// <summary>Whether the app has windows open: drawn like the taskbar's short grey line under the icon.</summary>
+    public bool IsRunning
+    {
+        get => _isRunning;
+        set
+        {
+            if (_isRunning == value) return;
+            _isRunning = value;
+            Changed(nameof(RunningVisibility));
+        }
+    }
+
+    public Visibility RunningVisibility => _isRunning ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>An app renamed in Start keeps its row (and icon) under its new name.</summary>
     public void Update(AppEntry entry)

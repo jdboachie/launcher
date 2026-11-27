@@ -6,8 +6,11 @@ public enum EntryKind
     Command,
 }
 
-/// <summary>Something the launcher can open: an app (its id is its Start menu parsing name) or a built-in command.</summary>
-public sealed record AppEntry(string Id, string Name, EntryKind Kind = EntryKind.App);
+/// <summary>
+/// Something the launcher can open: an app (its id is its Start menu parsing name) or a built-in command.
+/// <paramref name="Program"/> is the .exe a desktop app's shortcut starts, if any.
+/// </summary>
+public sealed record AppEntry(string Id, string Name, EntryKind Kind = EntryKind.App, string? Program = null);
 
 public static class Ranking
 {

@@ -62,10 +62,23 @@ internal static class AppIcons
         }
     });
 
+    /// <summary>
+    /// The shell hands icons over with straight alpha, but WriteableBitmap takes premultiplied: without this,
+    /// soft edges (bright colour, little alpha) draw as a light fringe around the icon.
+    /// </summary>
     private static WriteableBitmap ToBitmap(Pixels pixels)
     {
+        var bgra = (byte[])pixels.Bgra.Clone();
+        for (var i = 0; i < bgra.Length; i += 4)
+        {
+            var alpha = bgra[i + 3];
+            if (alpha == 255) continue;
+            bgra[i] = (byte)((bgra[i] * alpha + 127) / 255);
+            bgra[i + 1] = (byte)((bgra[i + 1] * alpha + 127) / 255);
+            bgra[i + 2] = (byte)((bgra[i + 2] * alpha + 127) / 255);
+        }
         var bitmap = new WriteableBitmap(pixels.Width, pixels.Height);
-        using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels.Bgra);
+        using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(bgra);
         bitmap.Invalidate();
         return bitmap;
     }

@@ -14,6 +14,7 @@ internal static class AppIndex
     private const uint SIGDN_PARENTRELATIVEPARSING = 0x80018001;
 
     private static readonly Guid FolderIdAppsFolder = new("1e87508d-89c2-42f0-8a7e-645a0f50ca58");
+    private static readonly PROPERTYKEY LinkTargetParsingPath = new(new Guid("b9b4b3fc-2b51-4a42-b5d8-324146afcf25"), 2);
     private static readonly Guid BhidEnumItems = new("94f60519-2850-4924-aa5a-d15e84868039");
     private static readonly ShellThread Worker = new("App index");
 
@@ -50,7 +51,7 @@ internal static class AppIndex
                 {
                     item.GetDisplayName(SIGDN_NORMALDISPLAY, out var name);
                     item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING, out var id);
-                    if (AppFilter.Keep(name, id) && seen.Add(id)) apps.Add(new AppEntry(id, name));
+                    if (AppFilter.Keep(name, id) && seen.Add(id)) apps.Add(new AppEntry(id, name, Program: ProgramOf(item)));
                 }
                 catch (COMException)
                 {
@@ -67,6 +68,39 @@ internal static class AppIndex
             if (items is not null) Marshal.ReleaseComObject(items);
             Marshal.ReleaseComObject(folder);
         }
+    }
+
+    /// <summary>The .exe a desktop app's shortcut starts (System.Link.TargetParsingPath), which its windows are matched by.</summary>
+    private static string? ProgramOf(IShellItem item)
+    {
+        if (item is not IShellItem2 item2 || item2.GetString(LinkTargetParsingPath, out var target) != 0) return null;
+        return target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && Path.IsPathFullyQualified(target) ? target : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct PROPERTYKEY(Guid FormatId, uint PropertyId);
+
+    [ComImport, Guid("7e9fb0d3-919f-4307-ab2e-9b1860310c93"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem2
+    {
+        // IShellItem
+        void BindToHandler(IntPtr bindContext, ref Guid handler, ref Guid riid, out IntPtr result);
+        void GetParent(out IntPtr parent);
+        void GetDisplayName(uint form, out IntPtr name);
+        void GetAttributes(uint mask, out uint attributes);
+        void Compare(IntPtr other, uint hint, out int order);
+        // IShellItem2, up to GetString
+        void GetPropertyStore(int flags, ref Guid riid, out IntPtr store);
+        void GetPropertyStoreWithCreateObject(int flags, IntPtr createObject, ref Guid riid, out IntPtr store);
+        void GetPropertyStoreForKeys(IntPtr keys, uint count, int flags, ref Guid riid, out IntPtr store);
+        void GetPropertyDescriptionList(in PROPERTYKEY key, ref Guid riid, out IntPtr list);
+        void Update(IntPtr bindContext);
+        void GetProperty(in PROPERTYKEY key, IntPtr value);
+        void GetCLSID(in PROPERTYKEY key, out Guid clsid);
+        void GetFileTime(in PROPERTYKEY key, out long time);
+        void GetInt32(in PROPERTYKEY key, out int value);
+        [PreserveSig]
+        int GetString(in PROPERTYKEY key, [MarshalAs(UnmanagedType.LPWStr)] out string value);
     }
 
     [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

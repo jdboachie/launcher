@@ -13,6 +13,11 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   ("studio code"), initials ("vsc", "ps" for PowerShell), substring, then letters in order ("ntpd").
   Apps you open often and recently rise; with nothing typed, they're listed first, then everything A–Z.
 - **↑/↓** (or Ctrl+N/P, Ctrl+J/K) move, PgUp/PgDn jump, **Enter** opens, Esc clears and then hides.
+- Apps with windows open are marked like on the taskbar, with a short grey line under the icon. **Enter** switches to a running app (to its last-used window, restored if
+  minimized, on whichever virtual desktop); **Ctrl+Enter** starts a new one instead.
+- The footer is Start's: your account picture (Change account settings, Lock, Sign out), a ··· menu for the
+  launcher (Launcher settings, Quit Launcher) and power (Sleep, Shut down, Restart).
+  It only shows text when something needs saying, such as the shortcut being taken.
 - Built-in commands, found by typing: **Quit Launcher**, **Open Launcher Settings**,
   **Start Launcher with Windows** (On/Off).
 - Single instance: starting it again shows the running one.
@@ -27,6 +32,8 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   so they're there the moment the process starts; a fresh read of Start runs in the background each
   time it opens (at most once a minute). Icons older than a week are read again.
 - The shortcut is registered on its own thread; shell work runs on dedicated STA threads (three for icons).
+- Which apps are running is kept up to date in the background, from window events (`SetWinEventHook`), so
+  opening never waits on it.
 
 ## Run it
 
@@ -64,11 +71,16 @@ Alt+Space), the launcher opens at start and says so in its footer.
 | `App.xaml(.cs)` | Styles and theme brushes; starts the shortcut, the index and the window; crash log in `%LOCALAPPDATA%\Launcher` |
 | `MainWindow.xaml(.cs)` | The window: borderless acrylic, show/hide/placement, search, results, keys, commands |
 | `ResultItem.cs` | A row: name, icon or glyph, and its label on the right |
-| `AppIndex.cs` | Reads Start's apps from `shell:AppsFolder` and opens them |
+| `AppIndex.cs` | Reads Start's apps from `shell:AppsFolder` (with the program each shortcut starts) and opens them |
+| `Account.cs` | Your name and account picture (`Windows.System.User`) |
+| `Power.cs` | Lock, sign out, sleep, shut down and restart |
+| `QueryBox.xaml(.cs)` | The search field. Its text is a TextBlock, because TextBox can't draw Segoe UI Variable Display (its edit engine falls back to Segoe UI); typing, caret, selection, clipboard, undo and the right-click menu are done here as TextBox does them |
+| `RunningApps.cs` | Tracks which apps have windows open, as the taskbar does, and switches to them |
+| `VirtualDesktops.cs` | Windows' `IVirtualDesktopManager`: brings the launcher to your desktop, finds windows on others |
 | `AppIcons.cs` | Each app's icon from the shell, cached on disk |
 | `HotKey.cs` | The global shortcut (`RegisterHotKey` on its own thread) |
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
 | `AcrylicBackdrop.cs` | Acrylic that's always drawn as active, so it never flashes solid |
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 interop |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`), placement, settings, the cached app list, the startup command |
