@@ -16,9 +16,9 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 - **↑/↓** (or Ctrl+N/P, Ctrl+J/K) move, PgUp/PgDn jump, **Enter** opens, Esc clears and then hides.
 - Apps with windows open are marked like on the taskbar, with a short grey line under the icon. **Enter** switches to a running app (to its last-used window, restored if
   minimized, on whichever virtual desktop); **Ctrl+Enter** starts a new one instead.
-- The footer is Start's: your account picture (Change account settings, Lock, Sign out), a ··· menu for the
-  launcher (Launcher settings, Quit Launcher) and power (Sleep, Hibernate, Shut down, Restart; Sleep and
-  Hibernate only while the PC supports them, checked each time it opens).
+- The footer is Start's: your account picture (a menu headed by your name, email and organisation, then Account
+  settings, Lock, Sign out), a ··· menu for the launcher (Launcher settings, Quit Launcher) and power (Sleep,
+  Hibernate, Shut down, Restart; Sleep and Hibernate only while the PC supports them, checked each time it opens).
   It only shows text when something needs saying, such as the shortcut being taken.
 - Built-in commands, found by typing: **Quit Launcher**, **Open Launcher Settings**,
   **Start Launcher with Windows** (On/Off), and power: **Lock**, **Sleep**, **Hibernate** (each only where
@@ -80,7 +80,8 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `MainWindow.xaml(.cs)` | The window: borderless acrylic, show/hide/placement, search, results, keys, commands |
 | `ResultItem.cs` | A row: name, icon or glyph, and its label on the right |
 | `AppIndex.cs` | Reads Start's apps from `shell:AppsFolder` (with the program each shortcut starts) and opens them |
-| `Account.cs` | Your name and account picture (`Windows.System.User`) |
+| `Account.cs` | Your name, email and picture (`Windows.System.User`), and organisation (the PC's Entra join, `NetGetAadJoinInformation`) |
+| `AccountHeader.cs` | The top of the account menu: a disabled menu item templated (in `App.xaml`) as picture, name, email, organisation |
 | `Power.cs` | Lock, sign out, sleep, hibernate, shut down and restart |
 | `QueryBox.xaml(.cs)` | The search field. Its text is a TextBlock, because TextBox can't draw Segoe UI Variable Display (its edit engine falls back to Segoe UI); typing, caret, selection, clipboard, undo and the right-click menu are done here as TextBox does them |
 | `RunningApps.cs` | Tracks which apps have windows open, as the taskbar does, and switches to them |
