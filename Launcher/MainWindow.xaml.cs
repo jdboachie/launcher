@@ -19,7 +19,9 @@ public sealed partial class MainWindow : Window
     private const int WidthDips = 680;
     private const int HeightDips = 476;
     private const int PageRows = 8;
-    private const int PictureDips = 32;
+
+    /// <summary>The account picture's largest size: 40 in the account menu (the footer's is 32).</summary>
+    private const int PictureDips = 40;
 
     private const string QuitId = "launcher:quit";
     private const string StartupId = "launcher:startup";
@@ -496,14 +498,17 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var (name, picture) = await Account.Load(PictureDips);
-            if (name is not null)
+            if (await Account.Load(PictureDips) is not { } account) return;
+            if (account.Name is { } name)
             {
                 Picture.DisplayName = name;
                 ToolTipService.SetToolTip(AccountButton, name);
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AccountButton, name);
+                // Who's signed in, at the top of the account menu, as in Start.
+                Identity.Show(account);
+                Identity.Visibility = IdentitySeparator.Visibility = Visibility.Visible;
             }
-            if (picture is not null) Picture.ProfilePicture = picture;
+            if (account.Picture is not null) Picture.ProfilePicture = account.Picture;
         }
         catch (Exception e)
         {

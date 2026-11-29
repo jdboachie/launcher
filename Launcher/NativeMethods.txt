@@ -106,7 +106,9 @@ GetDC
 ReleaseDC
 BITMAP
 
-// Power
+// Account and power
+NetGetAadJoinInformation
+NetFreeAadJoinInformation
 LockWorkStation
 ExitWindowsEx
 SetSuspendState
