@@ -8,26 +8,59 @@ public sealed class AppSettings
     public string Hotkey { get; set; } = "Win";
 
     public bool StartWithWindows { get; set; } = true;
+
+    public FileSearchSettings FileSearch { get; set; } = new();
+}
+
+public sealed class FileSearchSettings
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The folders searched, with everything in them. Environment variables such as %USERPROFILE% work.</summary>
+    public List<string> Folders { get; set; } = ["%USERPROFILE%"];
+
+    /// <summary>
+    /// Folders left out wherever they are, by name: app data, and what tools generate (packages, build output).
+    /// Hidden folders and those starting with a dot (.git, .vscode) are always left out.
+    /// </summary>
+    public List<string> SkipFolders { get; set; } =
+        ["AppData", "node_modules", "bin", "obj", "packages", "__pycache__", "venv", "target", "dist", "build"];
 }
 
 public static class SettingsFile
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    /// <summary>Reads the settings, writing the defaults out the first time so there's a file to edit.</summary>
+    /// <summary>
+    /// Reads the settings, writing the defaults out the first time so there's a file to edit, and adding settings
+    /// that are new since it was written (with their defaults) so they can be found there too.
+    /// </summary>
     public static AppSettings Load(string path)
     {
         try
         {
-            if (File.Exists(path)) return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new();
-            var defaults = new AppSettings();
-            Save(path, defaults);
-            return defaults;
+            if (!File.Exists(path))
+            {
+                var defaults = new AppSettings();
+                Save(path, defaults);
+                return defaults;
+            }
+            var text = File.ReadAllText(path);
+            var settings = JsonSerializer.Deserialize<AppSettings>(text, Options) ?? new();
+            if (HasMissingSettings(text)) Save(path, settings);
+            return settings;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
             return new();
         }
+    }
+
+    private static bool HasMissingSettings(string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.ValueKind == JsonValueKind.Object &&
+               typeof(AppSettings).GetProperties().Any(p => !document.RootElement.TryGetProperty(p.Name, out _));
     }
 
     public static void Save(string path, AppSettings settings)

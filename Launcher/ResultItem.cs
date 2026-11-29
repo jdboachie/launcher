@@ -4,18 +4,18 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Launcher;
 
-/// <summary>A row in the results. One per app for the life of the app, so its icon is read only once.</summary>
+/// <summary>A row in the results. One per app for the life of the app, so its icon is read only once; files get a row per search.</summary>
 public sealed class ResultItem : INotifyPropertyChanged
 {
     private ImageSource? _icon;
     private string _detail;
     private bool _isRunning;
 
-    public ResultItem(AppEntry entry, string? glyph = null)
+    public ResultItem(AppEntry entry, string? glyph = null, string? detail = null)
     {
         Entry = entry;
         Glyph = glyph ?? "";
-        _detail = entry.Kind == EntryKind.App ? "Application" : "Command";
+        _detail = detail ?? (entry.Kind == EntryKind.App ? "Application" : "Command");
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

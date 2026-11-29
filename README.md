@@ -23,6 +23,11 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 - Built-in commands, found by typing: **Quit Launcher**, **Open Launcher Settings**,
   **Start Launcher with Windows** (On/Off), and power: **Lock**, **Sleep**, **Hibernate** (each only where
   available) and **Shut Down**, which asks first (Enter twice to shut down, Esc to back out).
+- **Files and folders** by name, from two letters typed, mixed with the apps by how well each name matches: a
+  file that matches better ranks above an app, and an app wins a tie.
+  **Enter** opens one; **Ctrl+Enter** opens the folder it's in with it selected. Searched: your user folder,
+  minus hidden folders, dot folders (`.git`) and folders named in `SkipFolders` (AppData, `node_modules`, build
+  output). Files you open often rank higher, as apps do; files changed lately, a little.
 - Single instance: starting it again shows the running one.
 
 ## Why it's fast
@@ -35,6 +40,16 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   so they're there the moment the process starts; a fresh read of Start runs in the background each
   time it opens (at most once a minute). Icons older than a week are read again.
 - The shortcut is registered on its own thread; shell work runs on dedicated STA threads (three for icons).
+- File search never touches the disk: every name is in memory, lowercased end to end in one buffer that a search
+  scans with one vectorised `IndexOf`, scoring only the names it lands in, and only those that could make the
+  list. Typing more narrows the last search's matches instead of starting over. It runs off the UI thread, and a
+  newer keystroke cancels an older search. Measured on 233,000 real file names: 1–5 ms for most queries, about
+  20 ms for two letters; the 7,000 in a typical user folder take well under 1 ms.
+- The file index is cached on disk (`files.bin`) and read afresh from the folders in the background at start (and
+  hourly), at background I/O priority. In between, changes come from Windows as they happen
+  (`ReadDirectoryChangesW`, through `FileSystemWatcher`): each folder in a searched folder is watched separately,
+  so busy folders that are left out (AppData) never flood it, and if Windows reports that changes were lost,
+  the folders are read again.
 - Which apps are running is kept up to date in the background, from window events (`SetWinEventHook`), so
   opening never waits on it.
 
@@ -58,7 +73,12 @@ Start Launcher with Windows command).
 ```json
 {
   "Hotkey": "Win",
-  "StartWithWindows": true
+  "StartWithWindows": true,
+  "FileSearch": {
+    "Enabled": true,
+    "Folders": [ "%USERPROFILE%" ],
+    "SkipFolders": [ "AppData", "node_modules", "bin", "obj", "packages", "__pycache__", "venv", "target", "dist", "build" ]
+  }
 }
 ```
 
@@ -86,6 +106,7 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `QueryBox.xaml(.cs)` | The search field. Its text is a TextBlock, because TextBox can't draw Segoe UI Variable Display (its edit engine falls back to Segoe UI); typing, caret, selection, clipboard, undo and the right-click menu are done here as TextBox does them |
 | `RunningApps.cs` | Tracks which apps have windows open, as the taskbar does, and switches to them |
 | `VirtualDesktops.cs` | Windows' `IVirtualDesktopManager`: brings the launcher to your desktop, finds windows on others |
+| `FileSearch.cs` | File search: the crawl, the change watchers, the cache, opening and revealing files |
 | `AppIcons.cs` | Each app's icon from the shell, cached on disk |
 | `HotKey.cs` | The global shortcut, on its own thread: `RegisterHotKey`, or a keyboard hook for the Windows key on its own |
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
@@ -93,4 +114,4 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |

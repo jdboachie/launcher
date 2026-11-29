@@ -120,3 +120,11 @@ GetCurrentProcess
 LookupPrivilegeValue
 AdjustTokenPrivileges
 SE_SHUTDOWN_NAME
+
+// File search: crawling at background I/O priority, and showing a file in its folder
+SetThreadPriority
+GetCurrentThread
+THREAD_PRIORITY
+SHParseDisplayName
+SHOpenFolderAndSelectItems
+ILFree

@@ -20,6 +20,18 @@ public sealed partial class MainWindow : Window
     private const int HeightDips = 476;
     private const int PageRows = 8;
 
+    /// <summary>Files are searched from this many letters typed: one letter is in most names.</summary>
+    private const int FileQueryMinLength = 2;
+
+    /// <summary>At most this many files in the results.</summary>
+    private const int MaxFiles = 20;
+
+    /// <summary>
+    /// How long the results wait for files before showing without them. Files nearly always come in well under
+    /// this, and the list is drawn once, with them; on a very large index the apps show first and files follow.
+    /// </summary>
+    private static readonly TimeSpan FileWait = TimeSpan.FromMilliseconds(30);
+
     /// <summary>The account picture's largest size: 40 in the account menu (the footer's is 32).</summary>
     private const int PictureDips = 40;
 
@@ -37,6 +49,7 @@ public sealed partial class MainWindow : Window
     private readonly ResultItem _startupCommand;
     private readonly RunningApps _runningApps;
     private RunningSnapshot _running = RunningSnapshot.None;
+    private CancellationTokenSource? _fileSearch;
     private bool _quitting;
     private bool _open;
     private bool _rendered;
@@ -176,6 +189,7 @@ public sealed partial class MainWindow : Window
         if (_rendered && !marksChanged) Native.Cloak(_hwnd, false);
         else UncloakOnceRendered();
         App.RefreshAppsIfStale();
+        App.Files?.RefreshIfStale();
 
         int Px(int dips) => (int)Math.Round(dips * scale);
     }
@@ -340,15 +354,68 @@ public sealed partial class MainWindow : Window
         return item;
     }
 
-    private void Refresh()
+    /// <summary>
+    /// Shows what matches the search. Apps and commands are ranked here at once; files are searched off this thread
+    /// and ranked among them by the same scores. A newer keystroke cancels a search still running.
+    /// </summary>
+    private async void Refresh()
     {
-        var ranked = Ranking.Rank(Query.Text, _entries.Where(IsAvailable).ToList(), App.Usage, DateTime.Now);
-        var rows = ranked.Select(e => _items[e.Id]).ToList();
+        _fileSearch?.Cancel();
+        _fileSearch = null;
+        var query = Query.Text;
+        var available = _entries.Where(IsAvailable).ToList();
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            Show(Ranking.Rank(query, available, App.Usage, DateTime.Now).Select(e => _items[e.Id]).ToList(), query);
+            return;
+        }
+
+        var apps = Ranking.Score(query, available, App.Usage, DateTime.Now).Select(m => (Row: _items[m.Entry.Id], m.Score)).ToList();
+        if (App.Files is not { } files || query.Trim().Length < FileQueryMinLength)
+        {
+            Show(apps.Select(m => m.Row).ToList(), query);
+            return;
+        }
+
+        var cancel = new CancellationTokenSource();
+        _fileSearch = cancel;
+        var search = files.Search(query, MaxFiles, cancel.Token);
+        try
+        {
+            if (await Task.WhenAny(search, Task.Delay(FileWait)) != search)
+            {
+                if (cancel.IsCancellationRequested) return;
+                Show(apps.Select(m => m.Row).ToList(), query);
+            }
+            var hits = await search;
+            if (cancel.IsCancellationRequested) return;
+            var rows = hits.Select(h => (Row: FileRow(files, h), h.Score));
+            // Sorting is stable: an app and a file that score the same keep the app first.
+            Show(apps.Concat(rows).OrderByDescending(m => m.Score).Select(m => m.Row).ToList(), query);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+            Show(apps.Select(m => m.Row).ToList(), query);
+        }
+    }
+
+    private void Show(List<ResultItem> rows, string query)
+    {
         Results.ItemsSource = rows;
         if (rows.Count > 0) Results.SelectedIndex = 0;
-        NoResults.Visibility = rows.Count == 0 && Query.Text.Trim().Length > 0 && HasApps ? Visibility.Visible : Visibility.Collapsed;
+        NoResults.Visibility = rows.Count == 0 && query.Trim().Length > 0 && HasApps ? Visibility.Visible : Visibility.Collapsed;
         UpdateFooter();
     }
+
+    /// <summary>A file's row: a file or folder glyph, and where it is.</summary>
+    private static ResultItem FileRow(FileSearch files, FileHit hit) => new(
+        new AppEntry(hit.Path, hit.Name, hit.IsFolder ? EntryKind.Folder : EntryKind.File),
+        hit.IsFolder ? "\uE8B7" : "\uE8A5",
+        files.Location(hit.Path));
 
     /// <summary>The footer only has words when something needs saying: a problem with the shortcut, or the first read of Start.</summary>
     private void UpdateFooter()
@@ -426,6 +493,16 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void Open(ResultItem item, bool newWindow = false)
     {
+        if (item.Entry.Kind is EntryKind.File or EntryKind.Folder)
+        {
+            // Enter opens it; Ctrl+Enter opens the folder it's in, with it selected.
+            App.RecordLaunch(item.Id);
+            HideLauncher();
+            var path = item.Id;
+            Run(() => (newWindow ? FileSearch.Reveal(path) : FileSearch.Open(path)).GetAwaiter().GetResult());
+            return;
+        }
+
         switch (item.Id)
         {
             case QuitId:
