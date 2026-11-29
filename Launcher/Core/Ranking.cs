@@ -4,6 +4,8 @@ public enum EntryKind
 {
     App,
     Command,
+    File,
+    Folder,
 }
 
 /// <summary>
@@ -29,14 +31,17 @@ public static class Ranking
                 .ToList();
         }
 
-        return entries
+        return Score(query, entries, usage, now).Select(m => m.Entry).ToList();
+    }
+
+    /// <summary>The matches for a typed query, best first, with the scores they were ranked by (to rank files among them).</summary>
+    public static List<(AppEntry Entry, double Score)> Score(string query, IReadOnlyList<AppEntry> entries, UsageBook usage, DateTime now) =>
+        entries
             .Select(e => (Entry: e, Score: Matcher.Score(query, e.Name)))
             .Where(m => m.Score > 0)
-            .Select(m => (m.Entry, Total: m.Score + usage.Bonus(m.Entry.Id, now) - (m.Entry.Kind == EntryKind.Command ? 5 : 0)))
-            .OrderByDescending(m => m.Total)
+            .Select(m => (m.Entry, Score: m.Score + usage.Bonus(m.Entry.Id, now) - (m.Entry.Kind == EntryKind.Command ? 5 : 0)))
+            .OrderByDescending(m => m.Score)
             .ThenBy(m => m.Entry.Name.Length)
             .ThenBy(m => m.Entry.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(m => m.Entry)
             .ToList();
-    }
 }

@@ -27,6 +27,9 @@ public partial class App : Application
 
     internal static UsageBook Usage { get; } = UsageBook.Load(UsagePath);
 
+    /// <summary>File search, or null if it's turned off in settings.</summary>
+    internal static FileSearch? Files { get; private set; }
+
     public App()
     {
         InitializeComponent();
@@ -68,6 +71,7 @@ public partial class App : Application
         }
 
         Task.Run(() => StartWithWindows.Apply(Settings.StartWithWindows));
+        if (Settings.FileSearch.Enabled) Files = new FileSearch(Settings.FileSearch, Path.Combine(DataFolder, "files.bin"));
 
         if (Program.StartedInBackground && hotKeyReady) window.WarmUp();
         else window.ShowLauncher();
@@ -151,6 +155,7 @@ public partial class App : Application
     internal static void Quit()
     {
         _hotKey?.Dispose();
+        Files?.Dispose();
         _window?.Quit();
         Current.Exit();
     }
