@@ -82,5 +82,6 @@ Alt+Space), the launcher opens at start and says so in its footer.
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
 | `AcrylicBackdrop.cs` | Acrylic that's always drawn as active, so it never flashes solid |
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
-| `Native.cs` | Win32 interop |
+| `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking |
+| `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
 | `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`), placement, settings, the cached app list, the startup command |

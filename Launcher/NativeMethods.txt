@@ -1,0 +1,108 @@
+// The Windows APIs the launcher calls. CsWin32 generates their declarations at build time from Microsoft's
+// Windows metadata (Windows.Win32 namespace, PInvoke class), so none are typed out by hand.
+
+// Messages and threads
+GetMessage
+PeekMessage
+DispatchMessage
+PostThreadMessage
+GetCurrentThreadId
+WM_QUIT
+WM_HOTKEY
+WM_TIMER
+WM_APP
+SetTimer
+KillTimer
+
+// The shortcut
+RegisterHotKey
+UnregisterHotKey
+SendInput
+VIRTUAL_KEY
+
+// Windows
+GetForegroundWindow
+SetForegroundWindow
+AllowSetForegroundWindow
+ASFW_ANY
+IsWindow
+IsWindowVisible
+IsIconic
+ShowWindow
+GetWindow
+GetAncestor
+GetDesktopWindow
+EnumWindows
+GetClassName
+GetWindowThreadProcessId
+GetWindowLongPtr
+SetWindowLongPtr
+WINDOW_EX_STYLE
+SetWindowPos
+HWND_TOPMOST
+GetCursorPos
+MonitorFromPoint
+GetDpiForMonitor
+DwmSetWindowAttribute
+DwmGetWindowAttribute
+DwmFlush
+DWM_WINDOW_CORNER_PREFERENCE
+SetWinEventHook
+UnhookWinEvent
+EVENT_SYSTEM_FOREGROUND
+EVENT_OBJECT_DESTROY
+EVENT_OBJECT_HIDE
+EVENT_OBJECT_CLOAKED
+EVENT_OBJECT_UNCLOAKED
+WINEVENT_OUTOFCONTEXT
+WINEVENT_SKIPOWNPROCESS
+OBJECT_IDENTIFIER
+
+// System settings (the search box's caret and clicks)
+GetCaretBlinkTime
+GetDoubleClickTime
+GetSystemMetrics
+SystemParametersInfo
+
+// Processes
+OpenProcess
+CloseHandle
+QueryFullProcessImageName
+GetApplicationUserModelId
+
+// The shell: Start's apps, their icons, window app ids, virtual desktops
+SHGetKnownFolderItem
+SHCreateItemFromParsingName
+SHGetPropertyStoreForWindow
+FOLDERID_AppsFolder
+BHID_EnumItems
+IShellItem
+IShellItem2
+IEnumShellItems
+IShellItemImageFactory
+IPropertyStore
+PropVariantClear
+PKEY_Link_TargetParsingPath
+PKEY_AppUserModel_ID
+IVirtualDesktopManager
+VirtualDesktopManager
+CoTaskMemFree
+
+// Bitmaps (reading an icon's pixels)
+GetObject
+GetDIBits
+DeleteObject
+GetDC
+ReleaseDC
+BITMAP
+
+// Power
+LockWorkStation
+ExitWindowsEx
+SetSuspendState
+InitiateShutdown
+OpenProcessToken
+GetCurrentProcess
+LookupPrivilegeValue
+AdjustTokenPrivileges
+SE_SHUTDOWN_NAME

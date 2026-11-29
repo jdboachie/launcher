@@ -3,6 +3,10 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.Shell;
 
 namespace Launcher;
 
@@ -10,8 +14,6 @@ namespace Launcher;
 internal static class AppIcons
 {
     private const int Size = 64;
-    private const int SIIGBF_BIGGERSIZEOK = 0x1;
-    private const int SIIGBF_ICONONLY = 0x4;
     private static readonly TimeSpan CacheMaxAge = TimeSpan.FromDays(7);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
@@ -128,11 +130,10 @@ internal static class AppIcons
 
     private static Pixels? Extract(string path)
     {
-        var iid = typeof(IShellItemImageFactory).GUID;
-        SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var factory);
+        PInvoke.SHCreateItemFromParsingName(path, null, out IShellItemImageFactory factory).ThrowOnFailure();
         try
         {
-            if (factory.GetImage(new SIZE { cx = Size, cy = Size }, SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY, out var bitmap) != 0 || bitmap == IntPtr.Zero)
+            if (factory.GetImage(new SIZE(Size, Size), SIIGBF.SIIGBF_BIGGERSIZEOK | SIIGBF.SIIGBF_ICONONLY, out var bitmap).Failed || bitmap.IsNull)
                 return null;
             try
             {
@@ -140,7 +141,7 @@ internal static class AppIcons
             }
             finally
             {
-                DeleteObject(bitmap);
+                PInvoke.DeleteObject(bitmap);
             }
         }
         finally
@@ -149,28 +150,34 @@ internal static class AppIcons
         }
     }
 
-    private static Pixels? Read(IntPtr bitmap)
+    private static unsafe Pixels? Read(HBITMAP bitmap)
     {
-        if (GetObject(bitmap, Marshal.SizeOf<BITMAP>(), out var info) == 0) return null;
+        BITMAP info;
+        if (PInvoke.GetObject(bitmap, sizeof(BITMAP), &info) == 0) return null;
         var width = info.bmWidth;
         var height = Math.Abs(info.bmHeight);
-        var header = new BITMAPINFOHEADER
+        // Top-down (negative height), 32 bits a pixel: the rows come out in order, as BGRA.
+        var header = new BITMAPINFO
         {
-            biSize = Marshal.SizeOf<BITMAPINFOHEADER>(),
-            biWidth = width,
-            biHeight = -height,
-            biPlanes = 1,
-            biBitCount = 32,
+            bmiHeader = new BITMAPINFOHEADER
+            {
+                biSize = (uint)sizeof(BITMAPINFOHEADER),
+                biWidth = width,
+                biHeight = -height,
+                biPlanes = 1,
+                biBitCount = 32,
+            },
         };
         var pixels = new byte[width * height * 4];
-        var dc = GetDC(IntPtr.Zero);
+        var dc = PInvoke.GetDC(HWND.Null);
         try
         {
-            if (GetDIBits(dc, bitmap, 0, (uint)height, pixels, ref header, 0) == 0) return null;
+            fixed (byte* bits = pixels)
+                if (PInvoke.GetDIBits(dc, bitmap, 0, (uint)height, bits, &header, DIB_USAGE.DIB_RGB_COLORS) == 0) return null;
         }
         finally
         {
-            ReleaseDC(IntPtr.Zero, dc);
+            _ = PInvoke.ReleaseDC(HWND.Null, dc);
         }
 
         // Icons without an alpha channel come back fully transparent; make them opaque.
@@ -186,65 +193,4 @@ internal static class AppIcons
 
         return new Pixels(width, height, pixels);
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SIZE
-    {
-        public int cx;
-        public int cy;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BITMAP
-    {
-        public int bmType;
-        public int bmWidth;
-        public int bmHeight;
-        public int bmWidthBytes;
-        public ushort bmPlanes;
-        public ushort bmBitsPixel;
-        public IntPtr bmBits;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BITMAPINFOHEADER
-    {
-        public int biSize;
-        public int biWidth;
-        public int biHeight;
-        public ushort biPlanes;
-        public ushort biBitCount;
-        public uint biCompression;
-        public uint biSizeImage;
-        public int biXPelsPerMeter;
-        public int biYPelsPerMeter;
-        public uint biClrUsed;
-        public uint biClrImportant;
-    }
-
-    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellItemImageFactory
-    {
-        [PreserveSig]
-        int GetImage(SIZE size, int flags, out IntPtr bitmap);
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-    private static extern void SHCreateItemFromParsingName(string path, IntPtr bindContext, ref Guid riid,
-        [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
-
-    [DllImport("gdi32.dll")]
-    private static extern int GetObject(IntPtr bitmap, int size, out BITMAP info);
-
-    [DllImport("gdi32.dll")]
-    private static extern int GetDIBits(IntPtr dc, IntPtr bitmap, uint start, uint lines, byte[] bits, ref BITMAPINFOHEADER info, uint usage);
-
-    [DllImport("gdi32.dll")]
-    private static extern bool DeleteObject(IntPtr handle);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetDC(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
 }

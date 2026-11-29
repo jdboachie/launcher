@@ -1,18 +1,19 @@
 using Launcher;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
 
 namespace Launcher.Tests;
 
 public class ShortcutTests
 {
     [Theory]
-    [InlineData("Alt+Space", Shortcut.Alt, 0x20u)]
-    [InlineData("ctrl + shift + k", Shortcut.Ctrl | Shortcut.Shift, (uint)'K')]
-    [InlineData("Win+F2", Shortcut.Win, 0x71u)]
-    [InlineData("Control+1", Shortcut.Ctrl, (uint)'1')]
-    public void Parses(string text, uint modifiers, uint key)
+    [InlineData("Alt+Space", (uint)(HOT_KEY_MODIFIERS.MOD_ALT), (ushort)VIRTUAL_KEY.VK_SPACE)]
+    [InlineData("ctrl + shift + k", (uint)(HOT_KEY_MODIFIERS.MOD_CONTROL | HOT_KEY_MODIFIERS.MOD_SHIFT), (ushort)VIRTUAL_KEY.VK_K)]
+    [InlineData("Win+F2", (uint)(HOT_KEY_MODIFIERS.MOD_WIN), (ushort)VIRTUAL_KEY.VK_F2)]
+    [InlineData("Control+1", (uint)(HOT_KEY_MODIFIERS.MOD_CONTROL), (ushort)VIRTUAL_KEY.VK_1)]
+    public void Parses(string text, uint modifiers, ushort key)
     {
         Assert.True(Shortcut.TryParse(text, out var shortcut));
-        Assert.Equal(new Shortcut(modifiers, key), shortcut);
+        Assert.Equal(new Shortcut((HOT_KEY_MODIFIERS)modifiers, (VIRTUAL_KEY)key), shortcut);
     }
 
     [Theory]
