@@ -61,7 +61,10 @@ public partial class App : Application
         {
             _hotKey = new HotKey(shortcut, () => queue.TryEnqueue(window.Toggle));
             hotKeyReady = _hotKey.Start();
-            if (!hotKeyReady) window.Notice = $"{Settings.Hotkey} is taken by another app. Change \"Hotkey\" in settings.json.";
+            if (!hotKeyReady)
+                window.Notice = shortcut.IsWinKey
+                    ? "Couldn't watch the Windows key. Change \"Hotkey\" in settings.json."
+                    : $"{Settings.Hotkey} is taken by another app. Change \"Hotkey\" in settings.json.";
         }
 
         Task.Run(() => StartWithWindows.Apply(Settings.StartWithWindows));

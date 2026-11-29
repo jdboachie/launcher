@@ -2,15 +2,28 @@ using Windows.Win32.UI.Input.KeyboardAndMouse;
 
 namespace Launcher;
 
-/// <summary>A global shortcut as RegisterHotKey takes it: modifiers and a virtual-key code.</summary>
+/// <summary>
+/// A global shortcut: modifiers and a key, as RegisterHotKey takes them, or the Windows key tapped on its own
+/// (Win with no key), which RegisterHotKey can't take.
+/// </summary>
 internal readonly record struct Shortcut(HOT_KEY_MODIFIERS Modifiers, VIRTUAL_KEY Key)
 {
-    /// <summary>Parses "Alt+Space", "Ctrl+Shift+K", "Win+F2"… At least one modifier, then one key.</summary>
+    /// <summary>The Windows key on its own, which opens Start.</summary>
+    public static Shortcut WinKey { get; } = new(HOT_KEY_MODIFIERS.MOD_WIN, 0);
+
+    public bool IsWinKey => this == WinKey;
+
+    /// <summary>Parses "Win" (the key on its own), or "Alt+Space", "Ctrl+Shift+K", "Win+F2"…: at least one modifier, then one key.</summary>
     public static bool TryParse(string? text, out Shortcut shortcut)
     {
         shortcut = default;
         if (string.IsNullOrWhiteSpace(text)) return false;
         var parts = text.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (!text.Contains('+') && parts[0].ToLowerInvariant() is "win" or "windows")
+        {
+            shortcut = WinKey;
+            return true;
+        }
         if (parts.Length < 2) return false;
 
         HOT_KEY_MODIFIERS modifiers = 0;

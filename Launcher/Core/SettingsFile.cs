@@ -4,8 +4,8 @@ namespace Launcher;
 
 public sealed class AppSettings
 {
-    /// <summary>The shortcut that opens the launcher, such as "Alt+Space" or "Ctrl+Shift+Space".</summary>
-    public string Hotkey { get; set; } = "Alt+Space";
+    /// <summary>The shortcut that opens the launcher: "Win" (the Windows key on its own, in place of Start), or one such as "Alt+Space".</summary>
+    public string Hotkey { get; set; } = "Win";
 
     public bool StartWithWindows { get; set; } = true;
 }

@@ -5,8 +5,9 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 
 ## What it does
 
-- **Alt+Space** opens and closes it, centred on the monitor under the pointer. Esc, the shortcut again,
-  or clicking anywhere else hides it. It has no taskbar button and no Alt+Tab entry.
+- **The Windows key**, tapped on its own, opens and closes it in place of Start (Win+E, Win+L and the rest work
+  as before; Ctrl+Esc or the Start button still open Start). It's centred on the monitor under the pointer.
+  Esc, the shortcut again, or clicking anywhere else hides it. It has no taskbar button and no Alt+Tab entry.
 - Lists every app in Start's **All apps**, desktop and Store apps alike (read from `shell:AppsFolder`),
   minus uninstallers and help files.
 - Type to filter. Matching ranks exact, then prefix, then a word's prefix ("code"), every typed word
@@ -56,14 +57,19 @@ Start Launcher with Windows command).
 
 ```json
 {
-  "Hotkey": "Alt+Space",
+  "Hotkey": "Win",
   "StartWithWindows": true
 }
 ```
 
-`Hotkey` takes modifiers (Alt, Ctrl, Shift, Win) and a key (A–Z, 0–9, F1–F24, Space, Enter, Tab, `` ` ``).
-Quit and start it again after changing it. If the shortcut is taken (PowerToys Run also defaults to
-Alt+Space), the launcher opens at start and says so in its footer.
+`Hotkey` is `Win` for the Windows key on its own, or modifiers (Alt, Ctrl, Shift, Win) and a key (A–Z, 0–9,
+F1–F24, Space, Enter, Tab, `` ` ``), such as `Alt+Space`. Quit and start it again after changing it. If the
+shortcut is taken (PowerToys Run defaults to Alt+Space), the launcher opens at start and says so in its footer.
+
+`Win` works through a low-level keyboard hook, since `RegisterHotKey` can't take a key on its own: a tap of the
+key (down and up with nothing pressed in between) opens the launcher, and an unassigned key (0xE8) is sent
+before the key comes up so Windows doesn't open Start too. While an app running as administrator is in front,
+Windows doesn't let the launcher send that key, so Start opens as usual.
 
 ## Layout
 
@@ -80,10 +86,10 @@ Alt+Space), the launcher opens at start and says so in its footer.
 | `RunningApps.cs` | Tracks which apps have windows open, as the taskbar does, and switches to them |
 | `VirtualDesktops.cs` | Windows' `IVirtualDesktopManager`: brings the launcher to your desktop, finds windows on others |
 | `AppIcons.cs` | Each app's icon from the shell, cached on disk |
-| `HotKey.cs` | The global shortcut (`RegisterHotKey` on its own thread) |
+| `HotKey.cs` | The global shortcut, on its own thread: `RegisterHotKey`, or a keyboard hook for the Windows key on its own |
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
 | `AcrylicBackdrop.cs` | Acrylic that's always drawn as active, so it never flashes solid |
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
-| `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking |
+| `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
