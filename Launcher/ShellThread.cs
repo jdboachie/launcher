@@ -7,13 +7,13 @@ internal sealed class ShellThread
 {
     private readonly BlockingCollection<Action> _work = new();
 
-    public ShellThread(string name)
+    public ShellThread(string name, ThreadPriority priority = ThreadPriority.Normal)
     {
         var thread = new Thread(() =>
         {
             foreach (var job in _work.GetConsumingEnumerable()) job();
         })
-        { IsBackground = true, Name = name };
+        { IsBackground = true, Name = name, Priority = priority };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }

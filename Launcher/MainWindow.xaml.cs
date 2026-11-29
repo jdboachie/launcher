@@ -379,7 +379,7 @@ public sealed partial class MainWindow : Window
 
         var cancel = new CancellationTokenSource();
         _fileSearch = cancel;
-        var search = files.Search(query, MaxFiles, cancel.Token);
+        var search = SearchWithIcons(files, query, cancel.Token);
         try
         {
             if (await Task.WhenAny(search, Task.Delay(FileWait)) != search)
@@ -403,6 +403,15 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Finds files, then has their icons ready (they nearly always are already), so rows show them from the start.</summary>
+    private static async Task<List<FileHit>> SearchWithIcons(FileSearch files, string query, CancellationToken cancel)
+    {
+        var hits = await files.Search(query, MaxFiles, cancel);
+        cancel.ThrowIfCancellationRequested();
+        await FileIcons.Ensure(hits.Select(h => FileIconKey.For(h.Path, h.Attributes)));
+        return hits;
+    }
+
     private void Show(List<ResultItem> rows, string query)
     {
         Results.ItemsSource = rows;
@@ -411,11 +420,21 @@ public sealed partial class MainWindow : Window
         UpdateFooter();
     }
 
-    /// <summary>A file's row: a file or folder glyph, and where it is.</summary>
-    private static ResultItem FileRow(FileSearch files, FileHit hit) => new(
-        new AppEntry(hit.Path, hit.Name, hit.IsFolder ? EntryKind.Folder : EntryKind.File),
-        hit.IsFolder ? "\uE8B7" : "\uE8A5",
-        files.Location(hit.Path));
+    /// <summary>
+    /// A file's row, with the icon File Explorer shows for it. It's read before the row is made; a plain file or
+    /// folder glyph stands in only if reading it took too long, until it's done.
+    /// </summary>
+    private static ResultItem FileRow(FileSearch files, FileHit hit)
+    {
+        var row = new ResultItem(
+            new AppEntry(hit.Path, hit.Name, hit.IsFolder ? EntryKind.Folder : EntryKind.File),
+            hit.IsFolder ? "\uE8B7" : "\uE8A5",
+            files.Location(hit.Path));
+        var key = FileIconKey.For(hit.Path, hit.Attributes);
+        if (FileIcons.TryGet(key) is { } icon) row.Icon = icon;
+        else FileIcons.FillWhenRead(row, key);
+        return row;
+    }
 
     /// <summary>The footer only has words when something needs saying: a problem with the shortcut, or the first read of Start.</summary>
     private void UpdateFooter()

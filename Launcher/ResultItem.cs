@@ -28,7 +28,8 @@ public sealed class ResultItem : INotifyPropertyChanged
 
     public string Glyph { get; }
 
-    public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>The glyph shows where there's no icon: always for commands, and for a file until its icon is read.</summary>
+    public Visibility GlyphVisibility => Glyph.Length > 0 && _icon is null ? Visibility.Visible : Visibility.Collapsed;
 
     public string Detail
     {
@@ -48,6 +49,7 @@ public sealed class ResultItem : INotifyPropertyChanged
         {
             _icon = value;
             Changed(nameof(Icon));
+            Changed(nameof(GlyphVisibility));
         }
     }
 

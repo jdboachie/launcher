@@ -98,6 +98,12 @@ IVirtualDesktopManager
 VirtualDesktopManager
 CoTaskMemFree
 
+// A file type's icon without a file: a "simple" shell item, made from a name and attributes alone
+CreateBindCtx
+IFileSystemBindData
+STR_FILE_SYS_BIND_DATA
+WIN32_FIND_DATAW
+
 // Bitmaps (reading an icon's pixels)
 GetObject
 GetDIBits
