@@ -16,8 +16,20 @@ internal static unsafe class Power
 
     public static void SignOut() => Check(PInvoke.ExitWindowsEx(EXIT_WINDOWS_FLAGS.EWX_LOGOFF, Planned));
 
+    /// <summary>
+    /// Whether the PC can sleep. Not every PC can: with Hyper-V or memory integrity on, for one, firmware sleep (S3) is
+    /// often off, and Start leaves Sleep out of its menu.
+    /// </summary>
+    public static bool CanSleep => PInvoke.IsPwrSuspendAllowed();
+
+    /// <summary>Whether hibernation is turned on (powercfg /hibernate).</summary>
+    public static bool CanHibernate => PInvoke.IsPwrHibernateAllowed();
+
     /// <summary>Returns once the PC wakes up again.</summary>
     public static void Sleep() => Check(PInvoke.SetSuspendState(bHibernate: false, bForce: false, bWakeupEventsDisabled: false));
+
+    /// <summary>Returns once the PC is started again.</summary>
+    public static void Hibernate() => Check(PInvoke.SetSuspendState(bHibernate: true, bForce: false, bWakeupEventsDisabled: false));
 
     /// <summary>Shuts down the way Start does, with fast startup (a hybrid shutdown) where it's turned on.</summary>
     public static void ShutDown() => Shutdown(SHUTDOWN_FLAGS.SHUTDOWN_POWEROFF | SHUTDOWN_FLAGS.SHUTDOWN_HYBRID);
