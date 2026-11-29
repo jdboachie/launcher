@@ -24,6 +24,10 @@ public sealed partial class MainWindow : Window
     private const string QuitId = "launcher:quit";
     private const string StartupId = "launcher:startup";
     private const string SettingsId = "launcher:settings";
+    private const string LockId = "power:lock";
+    private const string SleepId = "power:sleep";
+    private const string HibernateId = "power:hibernate";
+    private const string ShutDownId = "power:shutdown";
 
     private readonly HWND _hwnd;
     private readonly Dictionary<string, ResultItem> _items = new(StringComparer.OrdinalIgnoreCase);
@@ -36,6 +40,9 @@ public sealed partial class MainWindow : Window
     private bool _rendered;
     private HWND _previous;
     private string _notice = "";
+    private ContentDialog? _dialog;
+    private bool _canSleep;
+    private bool _canHibernate;
 
     public MainWindow()
     {
@@ -81,10 +88,16 @@ public sealed partial class MainWindow : Window
         Query.TextChanged += (_, _) => Refresh();
         Query.MenuClosed += Flyout_Closed;
 
-        AddCommand(new AppEntry(QuitId, "Quit Launcher", EntryKind.Command), "");
+        AddCommand(new AppEntry(QuitId, "Quit Launcher", EntryKind.Command), "");
         AddCommand(new AppEntry(SettingsId, "Open Launcher Settings", EntryKind.Command), "");
         _startupCommand = AddCommand(new AppEntry(StartupId, "Start Launcher with Windows", EntryKind.Command), "");
         UpdateStartupCommand();
+        // Power commands, like Start's power menu; sleep and hibernate show only while the PC supports them.
+        AddCommand(new AppEntry(LockId, "Lock", EntryKind.Command), "");
+        AddCommand(new AppEntry(SleepId, "Sleep", EntryKind.Command), "");
+        AddCommand(new AppEntry(HibernateId, "Hibernate", EntryKind.Command), "");
+        AddCommand(new AppEntry(ShutDownId, "Shut Down", EntryKind.Command), "");
+        UpdatePowerOptions();
         Refresh();
         _runningApps = new RunningApps(snapshot => DispatcherQueue.TryEnqueue(() =>
         {
@@ -153,6 +166,9 @@ public sealed partial class MainWindow : Window
         Native.PutOnTop(_hwnd);
         Query.Focus(FocusState.Programmatic);
 
+        // Opening always starts from an empty search (no commands listed), so this only needs to be current by the first keystroke.
+        UpdatePowerOptions();
+
         // Changed running marks need a frame drawn before they show, like a window that hasn't rendered yet.
         var marksChanged = UpdateRunning();
         if (_rendered && !marksChanged) Native.Cloak(_hwnd, false);
@@ -184,6 +200,7 @@ public sealed partial class MainWindow : Window
         Native.Cloak(_hwnd, true);
         foreach (var flyout in Menus) flyout.Hide();
         Query.CloseMenu();
+        _dialog?.Hide();
         if (returnFocus) ReturnFocus();
 
         // Start fresh next time; done now, while cloaked (still rendering), so the next open shows it finished.
@@ -290,6 +307,29 @@ public sealed partial class MainWindow : Window
         return changed;
     }
 
+    /// <summary>
+    /// Reads what the PC can do now (hibernation can be turned on or off at any time) and shows only that: in the
+    /// power menu, and among the commands. True if anything changed.
+    /// </summary>
+    private bool UpdatePowerOptions()
+    {
+        var canSleep = Power.CanSleep;
+        var canHibernate = Power.CanHibernate;
+        var changed = canSleep != _canSleep || canHibernate != _canHibernate;
+        _canSleep = canSleep;
+        _canHibernate = canHibernate;
+        SleepItem.Visibility = canSleep ? Visibility.Visible : Visibility.Collapsed;
+        HibernateItem.Visibility = canHibernate ? Visibility.Visible : Visibility.Collapsed;
+        return changed;
+    }
+
+    private bool IsAvailable(AppEntry entry) => entry.Id switch
+    {
+        SleepId => _canSleep,
+        HibernateId => _canHibernate,
+        _ => true,
+    };
+
     private ResultItem AddCommand(AppEntry entry, string glyph)
     {
         var item = new ResultItem(entry, glyph);
@@ -300,7 +340,7 @@ public sealed partial class MainWindow : Window
 
     private void Refresh()
     {
-        var ranked = Ranking.Rank(Query.Text, _entries, App.Usage, DateTime.Now);
+        var ranked = Ranking.Rank(Query.Text, _entries.Where(IsAvailable).ToList(), App.Usage, DateTime.Now);
         var rows = ranked.Select(e => _items[e.Id]).ToList();
         Results.ItemsSource = rows;
         if (rows.Count > 0) Results.SelectedIndex = 0;
@@ -396,6 +436,18 @@ public sealed partial class MainWindow : Window
             case SettingsId:
                 HideThen(OpenSettingsFile);
                 return;
+            case LockId:
+                HideThen(Power.Lock);
+                return;
+            case SleepId:
+                HideThen(Power.Sleep);
+                return;
+            case HibernateId:
+                HideThen(Power.Hibernate);
+                return;
+            case ShutDownId:
+                ConfirmShutDown();
+                return;
         }
 
         App.RecordLaunch(item.Id);
@@ -476,6 +528,8 @@ public sealed partial class MainWindow : Window
 
     private void Sleep_Click(object sender, RoutedEventArgs e) => HideThen(Power.Sleep);
 
+    private void Hibernate_Click(object sender, RoutedEventArgs e) => HideThen(Power.Hibernate);
+
     private void ShutDown_Click(object sender, RoutedEventArgs e) => HideThen(Power.ShutDown);
 
     private void Restart_Click(object sender, RoutedEventArgs e) => HideThen(Power.Restart);
@@ -483,6 +537,29 @@ public sealed partial class MainWindow : Window
     private void LauncherSettings_Click(object sender, RoutedEventArgs e) => HideThen(OpenSettingsFile);
 
     private void Quit_Click(object sender, RoutedEventArgs e) => App.Quit();
+
+    /// <summary>
+    /// Asks before shutting down: Shut down is the default button, so Enter twice does it, and Esc backs out.
+    /// </summary>
+    private async void ConfirmShutDown()
+    {
+        if (_dialog is not null) return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
+            Title = "Shut down your PC?",
+            Content = "Open apps will close.",
+            PrimaryButtonText = "Shut down",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        _dialog = dialog;
+        var result = await dialog.ShowAsync();
+        _dialog = null;
+        if (result == ContentDialogResult.Primary) HideThen(Power.ShutDown);
+        else if (_open) Query.Focus(FocusState.Programmatic);
+    }
 
     /// <summary>Gets out of the way first, then does it off the UI thread (sleeping, for one, only returns on wake).</summary>
     private void HideThen(Action action)

@@ -16,10 +16,12 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 - Apps with windows open are marked like on the taskbar, with a short grey line under the icon. **Enter** switches to a running app (to its last-used window, restored if
   minimized, on whichever virtual desktop); **Ctrl+Enter** starts a new one instead.
 - The footer is Start's: your account picture (Change account settings, Lock, Sign out), a ··· menu for the
-  launcher (Launcher settings, Quit Launcher) and power (Sleep, Shut down, Restart).
+  launcher (Launcher settings, Quit Launcher) and power (Sleep, Hibernate, Shut down, Restart; Sleep and
+  Hibernate only while the PC supports them, checked each time it opens).
   It only shows text when something needs saying, such as the shortcut being taken.
 - Built-in commands, found by typing: **Quit Launcher**, **Open Launcher Settings**,
-  **Start Launcher with Windows** (On/Off).
+  **Start Launcher with Windows** (On/Off), and power: **Lock**, **Sleep**, **Hibernate** (each only where
+  available) and **Shut Down**, which asks first (Enter twice to shut down, Esc to back out).
 - Single instance: starting it again shows the running one.
 
 ## Why it's fast
@@ -73,7 +75,7 @@ Alt+Space), the launcher opens at start and says so in its footer.
 | `ResultItem.cs` | A row: name, icon or glyph, and its label on the right |
 | `AppIndex.cs` | Reads Start's apps from `shell:AppsFolder` (with the program each shortcut starts) and opens them |
 | `Account.cs` | Your name and account picture (`Windows.System.User`) |
-| `Power.cs` | Lock, sign out, sleep, shut down and restart |
+| `Power.cs` | Lock, sign out, sleep, hibernate, shut down and restart |
 | `QueryBox.xaml(.cs)` | The search field. Its text is a TextBlock, because TextBox can't draw Segoe UI Variable Display (its edit engine falls back to Segoe UI); typing, caret, selection, clipboard, undo and the right-click menu are done here as TextBox does them |
 | `RunningApps.cs` | Tracks which apps have windows open, as the taskbar does, and switches to them |
 | `VirtualDesktops.cs` | Windows' `IVirtualDesktopManager`: brings the launcher to your desktop, finds windows on others |

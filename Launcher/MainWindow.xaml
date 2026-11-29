@@ -137,8 +137,11 @@
                 <FontIcon Glyph="&#xE7E8;" FontSize="16" />
                 <Button.Flyout>
                     <MenuFlyout Placement="TopEdgeAlignedRight" ShouldConstrainToRootBounds="False" Closed="Flyout_Closed">
-                        <MenuFlyoutItem Text="Sleep" Click="Sleep_Click">
+                        <MenuFlyoutItem x:Name="SleepItem" Text="Sleep" Click="Sleep_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE708;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="HibernateItem" Text="Hibernate" Click="Hibernate_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE823;" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Shut down" Click="ShutDown_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7E8;" /></MenuFlyoutItem.Icon>
