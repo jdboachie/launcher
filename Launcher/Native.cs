@@ -14,6 +14,30 @@ namespace Launcher;
 /// </summary>
 internal static unsafe class Native
 {
+    /// <summary>A key event to send: which key, its scan code, whether it's an extended key and whether it's going up.</summary>
+    public readonly record struct KeyEvent(VIRTUAL_KEY Key, ushort Scan = 0, bool Extended = false, bool Up = false);
+
+    /// <summary>
+    /// Sends key events as one uninterrupted sequence, tagged so a keyboard hook can tell them apart.
+    /// False if Windows didn't take them all (it refuses input meant for an app running as administrator).
+    /// </summary>
+    public static bool SendKeys(nuint tag, params ReadOnlySpan<KeyEvent> keys)
+    {
+        Span<INPUT> inputs = stackalloc INPUT[keys.Length];
+        for (var i = 0; i < keys.Length; i++)
+        {
+            inputs[i].type = INPUT_TYPE.INPUT_KEYBOARD;
+            inputs[i].ki = new KEYBDINPUT
+            {
+                wVk = keys[i].Key,
+                wScan = keys[i].Scan,
+                dwFlags = (keys[i].Extended ? KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY : 0) | (keys[i].Up ? KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP : 0),
+                dwExtraInfo = tag,
+            };
+        }
+        return PInvoke.SendInput(inputs, sizeof(INPUT)) == keys.Length;
+    }
+
     /// <summary>
     /// Takes the foreground. An empty input event first makes this process the last to receive input,
     /// which Windows requires before it lets SetForegroundWindow through.

@@ -10,6 +10,8 @@ public class ShortcutTests
     [InlineData("ctrl + shift + k", (uint)(HOT_KEY_MODIFIERS.MOD_CONTROL | HOT_KEY_MODIFIERS.MOD_SHIFT), (ushort)VIRTUAL_KEY.VK_K)]
     [InlineData("Win+F2", (uint)(HOT_KEY_MODIFIERS.MOD_WIN), (ushort)VIRTUAL_KEY.VK_F2)]
     [InlineData("Control+1", (uint)(HOT_KEY_MODIFIERS.MOD_CONTROL), (ushort)VIRTUAL_KEY.VK_1)]
+    [InlineData("Win", (uint)(HOT_KEY_MODIFIERS.MOD_WIN), (ushort)0)]
+    [InlineData(" windows ", (uint)(HOT_KEY_MODIFIERS.MOD_WIN), (ushort)0)]
     public void Parses(string text, uint modifiers, ushort key)
     {
         Assert.True(Shortcut.TryParse(text, out var shortcut));
@@ -23,7 +25,68 @@ public class ShortcutTests
     [InlineData("Hyper+Space")]
     [InlineData("Alt+Banana")]
     [InlineData("Alt+F25")]
+    [InlineData("Alt")]
+    [InlineData("Win+")]
     public void Rejects(string text) => Assert.False(Shortcut.TryParse(text, out _));
+}
+
+public class WinKeyTapTests
+{
+    private const VIRTUAL_KEY LeftWin = VIRTUAL_KEY.VK_LWIN;
+    private const VIRTUAL_KEY RightWin = VIRTUAL_KEY.VK_RWIN;
+    private const VIRTUAL_KEY E = VIRTUAL_KEY.VK_E;
+    private const VIRTUAL_KEY Shift = VIRTUAL_KEY.VK_SHIFT;
+
+    [Fact]
+    public void TapOnItsOwn()
+    {
+        var tap = new WinKeyTap();
+        tap.KeyDown(LeftWin);
+        Assert.True(tap.KeyUp(LeftWin));
+    }
+
+    [Fact]
+    public void HeldDownRepeatsStillATap()
+    {
+        var tap = new WinKeyTap();
+        tap.KeyDown(RightWin);
+        tap.KeyDown(RightWin);
+        tap.KeyDown(RightWin);
+        Assert.True(tap.KeyUp(RightWin));
+    }
+
+    [Fact]
+    public void ShortcutIsNotATap()
+    {
+        var tap = new WinKeyTap();
+        tap.KeyDown(LeftWin);
+        tap.KeyDown(E);
+        Assert.False(tap.KeyUp(E));
+        Assert.False(tap.KeyUp(LeftWin));
+    }
+
+    [Fact]
+    public void KeyHeldBeforeWinDoesNotCount()
+    {
+        var tap = new WinKeyTap();
+        tap.KeyDown(Shift);
+        tap.KeyDown(LeftWin);
+        Assert.True(tap.KeyUp(LeftWin));
+    }
+
+    [Fact]
+    public void NextTapAfterAShortcut()
+    {
+        var tap = new WinKeyTap();
+        tap.KeyDown(LeftWin);
+        tap.KeyDown(E);
+        tap.KeyUp(LeftWin);
+        tap.KeyDown(LeftWin);
+        Assert.True(tap.KeyUp(LeftWin));
+    }
+
+    [Fact]
+    public void ReleaseWithoutPressIsNotATap() => Assert.False(new WinKeyTap().KeyUp(LeftWin));
 }
 
 public class PlacementTests

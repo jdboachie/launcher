@@ -7,16 +7,26 @@ PeekMessage
 DispatchMessage
 PostThreadMessage
 GetCurrentThreadId
+GetModuleHandle
 WM_QUIT
 WM_HOTKEY
 WM_TIMER
 WM_APP
+WM_KEYDOWN
+WM_KEYUP
+WM_SYSKEYDOWN
+WM_SYSKEYUP
 SetTimer
 KillTimer
 
 // The shortcut
 RegisterHotKey
 UnregisterHotKey
+SetWindowsHookEx
+UnhookWindowsHookEx
+CallNextHookEx
+HC_ACTION
+KBDLLHOOKSTRUCT
 SendInput
 VIRTUAL_KEY
 
