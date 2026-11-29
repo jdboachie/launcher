@@ -31,6 +31,11 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   File Explorer does: its type's, or its own for programs, shortcuts and customised folders like Downloads.
   Files OneDrive keeps online only are never read for an icon, since that would download them; they show
   their type's.
+- **Office's recent documents**, the ones in File › Open › Recent in Word, Excel and PowerPoint, including those
+  only in SharePoint or OneDrive, which no folder on this PC has (Office keeps a shortcut to each in
+  `%APPDATA%\Microsoft\Office\Recent`; a document turns up as soon as Office opens it). **Enter** opens one in its
+  Office desktop app (an Office URI, `ms-excel:ofe|u|…`), or the browser for other types; **Ctrl+Enter** opens its
+  SharePoint folder in the browser.
 - Single instance: starting it again shows the running one.
 
 ## Why it's fast
@@ -125,4 +130,4 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), Office's recent documents (`OfficeRecent`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |

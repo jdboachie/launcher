@@ -1,8 +1,13 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Enumeration;
+using System.Runtime.InteropServices;
 using Windows.Win32;
+using Windows.Win32.Storage.FileSystem;
+using Windows.Win32.System.Com;
 using Windows.Win32.System.Threading;
+using Windows.Win32.UI.Shell;
 
 namespace Launcher;
 
@@ -33,6 +38,9 @@ internal sealed class FileSearch : IDisposable
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _saveTimer;
     private volatile FileIndex _index = new();
+    private volatile IReadOnlyList<RecentDocument> _recent = [];
+    private FileSystemWatcher? _recentWatcher;
+    private int _recentQueued;
     // Only touched on the index thread.
     private DateTime _crawledAt = DateTime.MinValue;
     private bool _crawlQueued;
@@ -54,17 +62,35 @@ internal sealed class FileSearch : IDisposable
         // Watching starts before the crawl, so changes made while it runs are applied after it, not lost.
         Post(Watch);
         Post(QueueCrawl);
+        Post(WatchRecent);
+        Post(LoadRecent);
     }
 
     /// <summary>How many files and folders are indexed.</summary>
     public int Count => _index.Count;
 
-    /// <summary>Searches off the UI thread; <paramref name="cancel"/> stops a search a newer keystroke has made pointless.</summary>
+    /// <summary>
+    /// Searches the index and Office's recent documents, off the UI thread; <paramref name="cancel"/> stops a search
+    /// a newer keystroke has made pointless.
+    /// </summary>
     public Task<List<FileHit>> Search(string query, int limit, CancellationToken cancel)
     {
         var index = _index;
+        var recent = _recent;
         var now = DateTime.Now;
-        return Task.Run(() => index.Search(query, limit, now, path => App.Usage.Bonus(path, now), cancel), cancel);
+        return Task.Run(() =>
+        {
+            double Bonus(string path) => App.Usage.Bonus(path, now);
+            var hits = index.Search(query, limit, now, Bonus, cancel);
+            var more = OfficeRecent.Search(recent, query, now, Bonus);
+            if (more.Count == 0) return hits;
+            var seen = hits.Select(h => h.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return hits.Concat(more.Where(h => seen.Add(h.Path)))
+                .OrderByDescending(h => h.Score)
+                .ThenBy(h => h.Name.Length)
+                .Take(limit)
+                .ToList();
+        }, cancel);
     }
 
     /// <summary>
@@ -73,6 +99,7 @@ internal sealed class FileSearch : IDisposable
     /// </summary>
     public string Location(string path)
     {
+        if (OfficeRecent.IsWeb(path)) return OfficeRecent.Location(path);
         var folder = Path.GetDirectoryName(path) ?? "";
         var root = _scope.RootOf(folder);
         var relative = root is null ? folder
@@ -88,17 +115,46 @@ internal sealed class FileSearch : IDisposable
         if (DateTime.UtcNow - _crawledAt > CrawlMaxAge) QueueCrawl();
     });
 
-    /// <summary>Opens a file or folder in the app Windows has for it.</summary>
+    /// <summary>
+    /// Opens a file or folder in the app Windows has for it. A document in the cloud opens in its Office desktop
+    /// app, as from Office's recent list, or in the browser if there's none for it.
+    /// </summary>
     public static Task Open(string path) => Opener.Run(() =>
     {
         PInvoke.AllowSetForegroundWindow(PInvoke.ASFW_ANY);
-        using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        if (OfficeRecent.IsWeb(path) && OfficeRecent.DesktopUri(path) is { } desktop)
+        {
+            try
+            {
+                Start(desktop);
+                return true;
+            }
+            catch (Win32Exception)
+            {
+                // Office isn't installed (nothing handles its URIs): the browser, then.
+            }
+        }
+        Start(path);
         return true;
     });
 
-    /// <summary>Opens the folder a file is in, with the file selected, as File Explorer's "Open file location" does.</summary>
+    private static void Start(string target)
+    {
+        using var _ = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+    }
+
+    /// <summary>
+    /// Opens the folder a file is in, with the file selected, as File Explorer's "Open file location" does; for a
+    /// document in the cloud, its folder in the browser.
+    /// </summary>
     public static unsafe Task Reveal(string path) => Opener.Run(() =>
     {
+        if (OfficeRecent.IsWeb(path))
+        {
+            PInvoke.AllowSetForegroundWindow(PInvoke.ASFW_ANY);
+            Start(OfficeRecent.ParentUrl(path));
+            return true;
+        }
         PInvoke.SHParseDisplayName(path, null, out var item, 0, out _).ThrowOnFailure();
         try
         {
@@ -119,6 +175,7 @@ internal sealed class FileSearch : IDisposable
         {
             foreach (var watcher in _watchers.Values) watcher.Dispose();
             _watchers.Clear();
+            _recentWatcher?.Dispose();
             SaveIfDirty();
         });
         _work.CompleteAdding();
@@ -329,6 +386,108 @@ internal sealed class FileSearch : IDisposable
 
     /// <summary>Has every icon the index's files show read ahead (see <see cref="FileIcons"/>), so none is waited for when they're searched.</summary>
     private void PrepareIcons() => FileIcons.Prepare(_index.IconKeys(FileIcons.MaxOwnPrepared));
+
+    // ---- Office's recent documents ----
+
+    /// <summary>Office adds or touches a shortcut in its Recent folder as it opens a document: read the list again then.</summary>
+    private void WatchRecent()
+    {
+        if (!Directory.Exists(OfficeRecent.Folder)) return;
+        try
+        {
+            var watcher = new FileSystemWatcher(OfficeRecent.Folder)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
+            };
+            FileSystemEventHandler changed = (_, _) => QueueLoadRecent();
+            watcher.Created += changed;
+            watcher.Changed += changed;
+            watcher.Deleted += changed;
+            watcher.Renamed += (_, _) => QueueLoadRecent();
+            watcher.Error += (_, _) => QueueLoadRecent();
+            watcher.EnableRaisingEvents = true;
+            _recentWatcher = watcher;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>One opening touches several files at once; they're read once, after all of them.</summary>
+    private void QueueLoadRecent()
+    {
+        if (Interlocked.Exchange(ref _recentQueued, 1) == 0) Post(LoadRecent);
+    }
+
+    /// <summary>
+    /// Reads Office's recent list. A document on disk is left to the index if it's in the folders searched (it's
+    /// there already); the list adds documents in the cloud and on disk elsewhere (another drive, a network share).
+    /// </summary>
+    private void LoadRecent()
+    {
+        Interlocked.Exchange(ref _recentQueued, 0);
+        var documents = new List<RecentDocument>();
+        try
+        {
+            foreach (var file in new DirectoryInfo(OfficeRecent.Folder).EnumerateFiles())
+            {
+                RecentDocument? document;
+                try
+                {
+                    document = file.Extension.ToLowerInvariant() switch
+                    {
+                        ".url" => OfficeRecent.FromInternetShortcut(File.ReadAllText(file.FullName), file.LastWriteTimeUtc),
+                        ".lnk" => FromShortcut(file.FullName, file.LastWriteTimeUtc),
+                        _ => null,
+                    };
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    continue; // Office is still writing it; it'll say when it's done.
+                }
+                if (document is null) continue;
+                if (!OfficeRecent.IsWeb(document.Target) && _scope.RootOf(document.Target) is not null && !_scope.SkipsPath(document.Target))
+                    continue;
+                documents.Add(document);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // No Office, or its folder can't be read: no recent documents.
+        }
+        _recent = documents;
+        FileIcons.Prepare(documents.Select(d => FileIconKey.For(d.Target, d.Attributes)).Distinct().ToList());
+    }
+
+    /// <summary>
+    /// Where a shortcut leads, as it recorded it: the path, and whether it's a folder. The shortcut is only read,
+    /// not resolved, so the target (on a share that's offline, say) is never waited on.
+    /// </summary>
+    private static unsafe RecentDocument? FromShortcut(string file, DateTime opened)
+    {
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((IPersistFile)link).Load(file, STGM.STGM_READ);
+            Span<char> path = stackalloc char[1024];
+            WIN32_FIND_DATAW found;
+            fixed (char* buffer = path)
+                link.GetPath(buffer, path.Length, &found, (uint)SLGP_FLAGS.SLGP_RAWPATH);
+            var target = path[..path.IndexOf('\0')].ToString();
+            if (target.Length == 0) return null;
+            target = Environment.ExpandEnvironmentVariables(target);
+            var isFolder = (found.dwFileAttributes & (uint)FileAttributes.Directory) != 0;
+            return new RecentDocument(Path.GetFileName(Path.TrimEndingDirectorySeparator(target)), target, isFolder, opened);
+        }
+        catch (Exception e) when (e is COMException or ArgumentException or IOException)
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(link);
+        }
+    }
 
     // ---- The cache on disk ----
 
