@@ -15,6 +15,8 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Core;
+using Windows.Win32;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Launcher;
 
@@ -314,10 +316,11 @@ public sealed partial class QueryBox : UserControl
 
         // Count clicks the way Windows does: within the double-click time and rectangle of the last one.
         var now = Environment.TickCount64;
-        var size = new Size(GetSystemMetrics(SM_CXDOUBLECLK) / PixelScale, GetSystemMetrics(SM_CYDOUBLECLK) / PixelScale);
+        var size = new Size(PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXDOUBLECLK) / PixelScale,
+                            PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYDOUBLECLK) / PixelScale);
         var near = Math.Abs(point.Position.X - _lastClickPoint.X) <= size.Width / 2 &&
                    Math.Abs(point.Position.Y - _lastClickPoint.Y) <= size.Height / 2;
-        _clicks = near && now - _lastClickTime <= GetDoubleClickTime() ? _clicks % 3 + 1 : 1;
+        _clicks = near && now - _lastClickTime <= PInvoke.GetDoubleClickTime() ? _clicks % 3 + 1 : 1;
         _lastClickTime = now;
         _lastClickPoint = point.Position;
 
@@ -549,10 +552,10 @@ public sealed partial class QueryBox : UserControl
     private double Snap(double dips) => Math.Round(dips * PixelScale) / PixelScale;
 
     /// <summary>The system caret width (Settings > Accessibility > Text cursor), in pixels.</summary>
-    private double CaretWidth()
+    private unsafe double CaretWidth()
     {
         uint pixels = 1;
-        SystemParametersInfo(SPI_GETCARETWIDTH, 0, ref pixels, 0);
+        PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETCARETWIDTH, 0, &pixels, 0);
         return Math.Max(1, pixels) / PixelScale;
     }
 
@@ -570,7 +573,7 @@ public sealed partial class QueryBox : UserControl
         Caret.Visibility = Visibility.Visible;
         Caret.Opacity = 1;
         _caretShownAt = Environment.TickCount64;
-        var interval = GetCaretBlinkTime();
+        var interval = PInvoke.GetCaretBlinkTime();
         if (interval is 0 or uint.MaxValue)
         {
             _blink.Stop(); // blinking is off
@@ -580,11 +583,11 @@ public sealed partial class QueryBox : UserControl
         _blink.Start();
     }
 
-    private void Blink()
+    private unsafe void Blink()
     {
         // Like other carets, stop blinking (and stay shown) after a while without typing.
         uint timeout = 5000;
-        SystemParametersInfo(SPI_GETCARETTIMEOUT, 0, ref timeout, 0);
+        PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETCARETTIMEOUT, 0, &timeout, 0);
         if (timeout != uint.MaxValue && Environment.TickCount64 - _caretShownAt >= timeout)
         {
             Caret.Opacity = 1;
@@ -613,21 +616,4 @@ public sealed partial class QueryBox : UserControl
     private readonly record struct Snapshot(string Text, int Anchor, int Caret);
 
     private enum EditKind { None, Typing, Deleting, Other }
-
-    private const uint SPI_GETCARETWIDTH = 0x2006;
-    private const uint SPI_GETCARETTIMEOUT = 0x2022;
-    private const int SM_CXDOUBLECLK = 36;
-    private const int SM_CYDOUBLECLK = 37;
-
-    [DllImport("user32.dll")]
-    private static extern uint GetCaretBlinkTime();
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDoubleClickTime();
-
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int index);
-
-    [DllImport("user32.dll")]
-    private static extern bool SystemParametersInfo(uint action, uint param, ref uint value, uint winIni);
 }

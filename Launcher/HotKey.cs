@@ -1,3 +1,8 @@
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+using Windows.Win32.UI.WindowsAndMessaging;
+
 namespace Launcher;
 
 /// <summary>A system-wide shortcut, registered on its own thread so it fires even while the UI thread is busy.</summary>
@@ -29,27 +34,27 @@ internal sealed class HotKey : IDisposable
 
     private void Run(ManualResetEventSlim ready)
     {
-        _threadId = Native.GetCurrentThreadId();
-        Native.PeekMessage(out _, IntPtr.Zero, 0, 0, Native.PM_NOREMOVE);
-        _registered = Native.RegisterHotKey(IntPtr.Zero, Id, _shortcut.Modifiers | Native.MOD_NOREPEAT, _shortcut.Key);
+        _threadId = PInvoke.GetCurrentThreadId();
+        PInvoke.PeekMessage(out _, HWND.Null, 0, 0, PEEK_MESSAGE_REMOVE_TYPE.PM_NOREMOVE);
+        _registered = PInvoke.RegisterHotKey(HWND.Null, Id, _shortcut.Modifiers | HOT_KEY_MODIFIERS.MOD_NOREPEAT, (uint)_shortcut.Key);
         ready.Set();
         if (!_registered) return;
 
         try
         {
-            while (Native.GetMessage(out var message, IntPtr.Zero, 0, 0) > 0)
-                if (message.message == Native.WM_HOTKEY) _pressed();
+            while (PInvoke.GetMessage(out var message, HWND.Null, 0, 0) > 0)
+                if (message.message == PInvoke.WM_HOTKEY) _pressed();
         }
         finally
         {
-            Native.UnregisterHotKey(IntPtr.Zero, Id);
+            PInvoke.UnregisterHotKey(HWND.Null, Id);
         }
     }
 
     public void Dispose()
     {
         if (_threadId == 0) return;
-        Native.PostThreadMessage(_threadId, Native.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        PInvoke.PostThreadMessage(_threadId, PInvoke.WM_QUIT, default, default);
         _thread?.Join(TimeSpan.FromSeconds(1));
         _threadId = 0;
     }

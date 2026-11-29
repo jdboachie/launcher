@@ -1,13 +1,10 @@
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+
 namespace Launcher;
 
-/// <summary>A global shortcut as RegisterHotKey takes it: MOD_* flags and a virtual-key code.</summary>
-public readonly record struct Shortcut(uint Modifiers, uint Key)
+/// <summary>A global shortcut as RegisterHotKey takes it: modifiers and a virtual-key code.</summary>
+internal readonly record struct Shortcut(HOT_KEY_MODIFIERS Modifiers, VIRTUAL_KEY Key)
 {
-    public const uint Alt = 0x1;
-    public const uint Ctrl = 0x2;
-    public const uint Shift = 0x4;
-    public const uint Win = 0x8;
-
     /// <summary>Parses "Alt+Space", "Ctrl+Shift+K", "Win+F2"… At least one modifier, then one key.</summary>
     public static bool TryParse(string? text, out Shortcut shortcut)
     {
@@ -16,16 +13,16 @@ public readonly record struct Shortcut(uint Modifiers, uint Key)
         var parts = text.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 2) return false;
 
-        uint modifiers = 0;
+        HOT_KEY_MODIFIERS modifiers = 0;
         foreach (var part in parts[..^1])
         {
-            var flag = part.ToLowerInvariant() switch
+            HOT_KEY_MODIFIERS flag = part.ToLowerInvariant() switch
             {
-                "alt" => Alt,
-                "ctrl" or "control" => Ctrl,
-                "shift" => Shift,
-                "win" or "windows" => Win,
-                _ => 0u,
+                "alt" => HOT_KEY_MODIFIERS.MOD_ALT,
+                "ctrl" or "control" => HOT_KEY_MODIFIERS.MOD_CONTROL,
+                "shift" => HOT_KEY_MODIFIERS.MOD_SHIFT,
+                "win" or "windows" => HOT_KEY_MODIFIERS.MOD_WIN,
+                _ => 0,
             };
             if (flag == 0) return false;
             modifiers |= flag;
@@ -37,21 +34,22 @@ public readonly record struct Shortcut(uint Modifiers, uint Key)
         return true;
     }
 
-    private static uint KeyCode(string key)
+    private static VIRTUAL_KEY KeyCode(string key)
     {
         var k = key.ToUpperInvariant();
-        if (k.Length == 1 && k[0] is >= 'A' and <= 'Z' or >= '0' and <= '9') return k[0];
-        if (k.Length >= 2 && k[0] == 'F' && int.TryParse(k[1..], out var f) && f is >= 1 and <= 24) return (uint)(0x70 + f - 1);
+        // A–Z and 0–9 are their own key codes (VK_A is 'A', VK_0 is '0').
+        if (k.Length == 1 && k[0] is >= 'A' and <= 'Z' or >= '0' and <= '9') return (VIRTUAL_KEY)k[0];
+        if (k.Length >= 2 && k[0] == 'F' && int.TryParse(k[1..], out var f) && f is >= 1 and <= 24) return VIRTUAL_KEY.VK_F1 + (ushort)(f - 1);
         return k switch
         {
-            "SPACE" => 0x20,
-            "ENTER" or "RETURN" => 0x0D,
-            "TAB" => 0x09,
-            "`" or "BACKTICK" => 0xC0,
-            ";" => 0xBA,
-            "/" => 0xBF,
-            "." => 0xBE,
-            "," => 0xBC,
+            "SPACE" => VIRTUAL_KEY.VK_SPACE,
+            "ENTER" or "RETURN" => VIRTUAL_KEY.VK_RETURN,
+            "TAB" => VIRTUAL_KEY.VK_TAB,
+            "`" or "BACKTICK" => VIRTUAL_KEY.VK_OEM_3,
+            ";" => VIRTUAL_KEY.VK_OEM_1,
+            "/" => VIRTUAL_KEY.VK_OEM_2,
+            "." => VIRTUAL_KEY.VK_OEM_PERIOD,
+            "," => VIRTUAL_KEY.VK_OEM_COMMA,
             _ => 0,
         };
     }

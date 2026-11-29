@@ -9,6 +9,8 @@ using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using Windows.System;
 using Windows.UI.Core;
+using Windows.Win32;
+using Windows.Win32.Foundation;
 
 namespace Launcher;
 
@@ -23,7 +25,7 @@ public sealed partial class MainWindow : Window
     private const string StartupId = "launcher:startup";
     private const string SettingsId = "launcher:settings";
 
-    private readonly IntPtr _hwnd;
+    private readonly HWND _hwnd;
     private readonly Dictionary<string, ResultItem> _items = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<AppEntry> _entries = [];
     private readonly ResultItem _startupCommand;
@@ -32,14 +34,14 @@ public sealed partial class MainWindow : Window
     private bool _quitting;
     private bool _open;
     private bool _rendered;
-    private IntPtr _previous;
+    private HWND _previous;
     private string _notice = "";
 
     public MainWindow()
     {
         InitializeComponent();
         Title = "Launcher";
-        _hwnd = Win32Interop.GetWindowFromWindowId(AppWindow.Id);
+        _hwnd = (HWND)Win32Interop.GetWindowFromWindowId(AppWindow.Id);
 
         SystemBackdrop = new AcrylicBackdrop();
         if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -123,7 +125,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public void ShowLauncher()
     {
-        var foreground = Native.GetForegroundWindow();
+        var foreground = PInvoke.GetForegroundWindow();
         if (foreground != _hwnd) _previous = foreground;
         if (_open)
         {
@@ -191,7 +193,7 @@ public sealed partial class MainWindow : Window
 
     private void ReturnFocus()
     {
-        if (Native.GetForegroundWindow() == _hwnd && !(Native.IsWindow(_previous) && Native.SetForegroundWindow(_previous)))
+        if (PInvoke.GetForegroundWindow() == _hwnd && !(PInvoke.IsWindow(_previous) && PInvoke.SetForegroundWindow(_previous)))
         {
             // Nothing to hand the focus to; a real hide lets Windows pick the next window.
             HideWindow();
@@ -226,7 +228,7 @@ public sealed partial class MainWindow : Window
             CompositionTarget.Rendering -= KeepRendering;
             CompositionTarget.Rendered -= OnRendered;
             _rendered = AppWindow.IsVisible;
-            Native.DwmFlush();
+            PInvoke.DwmFlush();
             if (_open) Native.Cloak(_hwnd, false);
         }
     }

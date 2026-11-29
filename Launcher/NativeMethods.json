@@ -1,0 +1,14 @@
+{
+  "$schema": "https://aka.ms/CsWin32.schema.json",
+  "comInterop": {
+    "preserveSigMethods": [
+      "IEnumShellItems.Next",
+      "IShellItem2.GetString",
+      "IShellItemImageFactory.GetImage",
+      "IPropertyStore.GetValue",
+      "IVirtualDesktopManager"
+    ]
+  },
+  "useSafeHandles": false,
+  "flattenNestedAnonymousTypes": true
+}
