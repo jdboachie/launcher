@@ -46,7 +46,11 @@ internal sealed class FileSearch : IDisposable
         _thread = new Thread(Work) { IsBackground = true, Name = "File index", Priority = ThreadPriority.BelowNormal };
         _thread.Start();
 
-        Post(() => _index = FileIndex.Load(_cachePath));
+        Post(() =>
+        {
+            _index = FileIndex.Load(_cachePath);
+            PrepareIcons();
+        });
         // Watching starts before the crawl, so changes made while it runs are applied after it, not lost.
         Post(Watch);
         Post(QueueCrawl);
@@ -165,6 +169,7 @@ internal sealed class FileSearch : IDisposable
         var builder = new FileIndexBuilder();
         foreach (var root in _scope.Roots) Walk(root, builder);
         _index.Replace(builder);
+        PrepareIcons();
         _crawledAt = DateTime.UtcNow;
         Interlocked.Exchange(ref _dirty, 0);
         Save();
@@ -273,12 +278,14 @@ internal sealed class FileSearch : IDisposable
                 var builder = new FileIndexBuilder();
                 Walk(path, builder);
                 _index.Merge(builder);
+                PrepareIcons();
                 if (IsRootLevel(path)) AddWatcher(path, subfolders: true);
             }
         }
         else
         {
             _index.Add(path, isFolder: false, info.LastWriteTimeUtc, info.Attributes);
+            FileIcons.Prepare([FileIconKey.For(path, info.Attributes)]);
         }
         Changed();
     }
@@ -311,6 +318,7 @@ internal sealed class FileSearch : IDisposable
             return;
         }
         _index.Rename(oldPath, newPath, info is DirectoryInfo, info.LastWriteTimeUtc, info.Attributes);
+        FileIcons.Prepare([FileIconKey.For(newPath, info.Attributes)]);
         if (_watchers.ContainsKey(oldPath))
         {
             RemoveWatcher(oldPath);
@@ -318,6 +326,9 @@ internal sealed class FileSearch : IDisposable
         }
         Changed();
     }
+
+    /// <summary>Has every icon the index's files show read ahead (see <see cref="FileIcons"/>), so none is waited for when they're searched.</summary>
+    private void PrepareIcons() => FileIcons.Prepare(_index.IconKeys(FileIcons.MaxOwnPrepared));
 
     // ---- The cache on disk ----
 

@@ -243,6 +243,38 @@ public sealed class FileIndex
         }
     }
 
+    /// <summary>
+    /// The icons the indexed files and folders show (<see cref="FileIconKey"/>), to have them ready before any is
+    /// searched for: every kind there is, then the paths of those with an icon of their own, most recently changed
+    /// first, at most <paramref name="maxOwn"/> of them.
+    /// </summary>
+    public List<string> IconKeys(int maxOwn)
+    {
+        var kinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = kinds.GetAlternateLookup<ReadOnlySpan<char>>();
+        var own = new List<(long Modified, string Path)>();
+        lock (_gate)
+        {
+            var data = _data;
+            for (var i = 0; i < data.Count; i++)
+            {
+                if (data.Names[i] is not { } name) continue;
+                var attributes = data.Attributes[i];
+                if (FileIconKey.HasOwn(name, attributes))
+                {
+                    own.Add((data.Modified[i], data.PathOf(i)));
+                    continue;
+                }
+                // Most names are of a kind already seen: look it up without making a string.
+                var kind = (attributes & FileAttributes.Directory) != 0 ? FileIconKey.Folder.AsSpan() : Path.GetExtension(name.AsSpan());
+                if (kind.IsEmpty) kind = ".";
+                if (!seen.Contains(kind)) kinds.Add(FileIconKey.Kind(name, attributes));
+            }
+        }
+        own.Sort((a, b) => b.Modified.CompareTo(a.Modified));
+        return [.. kinds, .. own.Take(maxOwn).Select(o => o.Path)];
+    }
+
     private static double Recency(long modified, long nowTicks)
     {
         var days = (nowTicks - modified) / (double)TimeSpan.TicksPerDay;

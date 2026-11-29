@@ -27,7 +27,10 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   file that matches better ranks above an app, and an app wins a tie.
   **Enter** opens one; **Ctrl+Enter** opens the folder it's in with it selected. Searched: your user folder,
   minus hidden folders, dot folders (`.git`) and folders named in `SkipFolders` (AppData, `node_modules`, build
-  output). Files you open often rank higher, as apps do; files changed lately, a little.
+  output). Files you open often rank higher, as apps do; files changed lately, a little. Each shows the icon
+  File Explorer does: its type's, or its own for programs, shortcuts and customised folders like Downloads.
+  Files OneDrive keeps online only are never read for an icon, since that would download them; they show
+  their type's.
 - Single instance: starting it again shows the running one.
 
 ## Why it's fast
@@ -40,6 +43,12 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   so they're there the moment the process starts; a fresh read of Start runs in the background each
   time it opens (at most once a minute). Icons older than a week are read again.
 - The shortcut is registered on its own thread; shell work runs on dedicated STA threads (three for icons).
+- File icons are ready before they're searched for, so a row has its icon from the start. When the index loads,
+  every kind of file in it gets its icon read into memory (one per type, and one for folders): from the cache, or
+  from the shell by a made-up "simple" item, a name and attributes in a bind context that the shell takes
+  instead of asking the disk, so no file is touched (the technique is in Raymond Chen's "Creating a simple pidl").
+  Icons of their own (programs, shortcuts, customised folders) are read into the cache, newest first. A search
+  waits up to 250ms for any its results still lack, which is only a type that appeared since.
 - File search never touches the disk: every name is in memory, lowercased end to end in one buffer that a search
   scans with one vectorised `IndexOf`, scoring only the names it lands in, and only those that could make the
   list. Typing more narrows the last search's matches instead of starting over. It runs off the UI thread, and a
@@ -107,11 +116,13 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `RunningApps.cs` | Tracks which apps have windows open, as the taskbar does, and switches to them |
 | `VirtualDesktops.cs` | Windows' `IVirtualDesktopManager`: brings the launcher to your desktop, finds windows on others |
 | `FileSearch.cs` | File search: the crawl, the change watchers, the cache, opening and revealing files |
-| `AppIcons.cs` | Each app's icon from the shell, cached on disk |
+| `ShellIcons.cs` | Reads icons from the shell (from a path, or a file kind's without a file) and caches them on disk |
+| `AppIcons.cs` | Apps' icons, as Start shows them |
+| `FileIcons.cs` | Files' icons, prepared from the index ahead of searches |
 | `HotKey.cs` | The global shortcut, on its own thread: `RegisterHotKey`, or a keyboard hook for the Windows key on its own |
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
 | `AcrylicBackdrop.cs` | Acrylic that's always drawn as active, so it never flashes solid |
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |

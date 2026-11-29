@@ -53,7 +53,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28" />
-                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Visibility="{x:Bind GlyphVisibility}" />
+                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" />
                         <Rectangle Width="6" Style="{StaticResource RunIndicatorStyle}"
                                    Fill="{ThemeResource TextFillColorTertiaryBrush}"
                                    Visibility="{x:Bind RunningVisibility, Mode=OneWay}" />
