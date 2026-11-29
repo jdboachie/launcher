@@ -275,6 +275,9 @@ public sealed class FileIndex
         return [.. kinds, .. own.Take(maxOwn).Select(o => o.Path)];
     }
 
+    /// <summary>The bonus for being changed (or opened) lately: up to <see cref="MaxRecencyBonus"/>, gone after 30 days.</summary>
+    public static double Recency(DateTime modified, DateTime now) => Recency(Ticks(modified), Ticks(now));
+
     private static double Recency(long modified, long nowTicks)
     {
         var days = (nowTicks - modified) / (double)TimeSpan.TicksPerDay;

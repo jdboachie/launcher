@@ -134,3 +134,10 @@ THREAD_PRIORITY
 SHParseDisplayName
 SHOpenFolderAndSelectItems
 ILFree
+
+// Office's recent documents: where its shortcuts lead
+ShellLink
+IShellLinkW
+IPersistFile
+SLGP_FLAGS
+STGM
