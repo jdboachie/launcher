@@ -529,14 +529,25 @@ public sealed partial class MainWindow : Window
         var cancel = new CancellationTokenSource();
         _search = cancel;
         var files = App.Files is { } index ? FileRows(index, query, cancel.Token) : null;
-        var mail = App.Settings.SearchMail && OutlookMail.Condition(query) is not null ? MailRows(query, cancel.Token) : null;
+        var mail = App.Settings.SearchMail && OutlookMail.Condition(query) is not null ? MailHits(query, cancel.Token) : null;
         var found = new List<(ResultItem Row, double Score)>();
+        // Until this search's emails come in, the last search's stay, so typing a letter doesn't take every email out
+        // of the list and put it back a moment later. Only while you're adding to or taking from what was searched:
+        // then they're mostly the same emails. They rank no higher than the top row that isn't an email, so Enter
+        // never opens one that may no longer match.
+        var emails = mail is not null && _lastMail is { } last && Continues(last.Query, query)
+            ? last.Hits.Select(h => (Row: MailRow(h, query), h.Score)).ToList()
+            : [];
+        if (mail is null) _lastMail = null;
         var shown = false;
         // Sorting is stable: an app and a file that score the same keep the app first. Rows that come in after the
         // list was drawn don't take the selection from a row you'd moved it to.
+        var capEmails = emails.Count > 0;
         void ShowFound()
         {
-            Show(apps.Concat(found).OrderByDescending(m => m.Score).Select(m => m.Row).ToList(), query, keepSelection: shown);
+            var top = capEmails ? apps.Concat(found).Select(m => m.Score).DefaultIfEmpty(double.MaxValue).Max() : double.MaxValue;
+            var rows = apps.Concat(found).Concat(emails.Select(m => (m.Row, Score: Math.Min(m.Score, top))));
+            Show(rows.OrderByDescending(m => m.Score).Select(m => m.Row).ToList(), query, keepSelection: shown);
             shown = true;
         }
         try
@@ -553,14 +564,15 @@ public sealed partial class MainWindow : Window
             }
             if (mail is not null)
             {
-                // The index takes longer than files: what's found so far shows meanwhile.
+                // The index takes longer than files: what's found so far shows meanwhile, with the last emails.
                 if (!mail.IsCompleted) ShowFound();
-                var emails = await mail;
+                var hits = await mail;
                 if (cancel.IsCancellationRequested) return;
-                // An email coming in after the list was drawn goes no higher than the row at its top, so Enter
-                // still opens what you saw there.
-                var top = shown ? apps.Concat(found).Select(m => m.Score).DefaultIfEmpty(double.MaxValue).Max() : double.MaxValue;
-                found.AddRange(emails.Select(m => (m.Row, Math.Min(m.Score, top))));
+                _lastMail = (query, hits);
+                // Coming in after the list was drawn, these go no higher than the top row that isn't an email, so
+                // Enter still opens what you saw there.
+                emails = hits.Select(h => (Row: MailRow(h, query), h.Score)).ToList();
+                capEmails |= shown;
             }
             ShowFound();
         }
@@ -595,11 +607,25 @@ public sealed partial class MainWindow : Window
     private const string MailPrefix = "mail:";
 
     /// <summary>Finds emails in Outlook's mail (see <see cref="MailSearch"/>), with their icon ready.</summary>
-    private static async Task<List<(ResultItem Row, double Score)>> MailRows(string query, CancellationToken cancel)
+    private static async Task<List<MailHit>> MailHits(string query, CancellationToken cancel)
     {
         var search = MailSearch.Search(query, MaxMail, cancel);
         await Task.WhenAll(search, MailIcon is null ? Task.CompletedTask : FileIcons.Ensure([MailIcon]));
-        return (await search).Select(h => (MailRow(h, query), h.Score)).ToList();
+        return await search;
+    }
+
+    /// <summary>The last emails found, and what was typed to find them: shown until the next search's come in.</summary>
+    private (string Query, List<MailHit> Hits)? _lastMail;
+
+    /// <summary>
+    /// Whether <paramref name="now"/> is <paramref name="before"/> typed on or back from ("wed" to "wedd", or back):
+    /// then the emails found are mostly the same.
+    /// </summary>
+    private static bool Continues(string before, string now)
+    {
+        before = before.Trim();
+        now = now.Trim();
+        return now.StartsWith(before, StringComparison.CurrentCultureIgnoreCase) || before.StartsWith(now, StringComparison.CurrentCultureIgnoreCase);
     }
 
     /// <summary>
