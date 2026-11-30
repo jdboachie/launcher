@@ -1,0 +1,331 @@
+# Outlook mail search
+
+Type three or more letters and the launcher lists the matching emails from Outlook (up to the 100 newest), below
+the apps, files and Settings that match. Each row is laid out as in Outlook's message list: Outlook's icon, the
+subject, the sender and the start of the email's text, and when it arrived. Enter opens the email in its own Outlook
+window, as double-clicking it in Outlook does.
+
+It uses no sign-in of its own, no access token and no app registration. It reads the copy of your mailbox that
+classic Outlook already keeps on this PC, which Windows Search already indexes, and it asks Outlook to open an email
+only when you choose one.
+
+- [How it works, in short](#how-it-works-in-short)
+- [Why this approach](#why-this-approach)
+- [What it needs](#what-it-needs)
+- [Searching](#searching)
+- [Opening an email](#opening-an-email)
+- [How results reach the list](#how-results-reach-the-list)
+- [Threads, failures and performance](#threads-failures-and-performance)
+- [Setting](#setting)
+- [Limits](#limits)
+- [Troubleshooting](#troubleshooting)
+- [Code and tests](#code-and-tests)
+
+## How it works, in short
+
+```
+ you type "bonus"
+        │
+        ▼
+ MainWindow.Refresh ──► apps, Settings (at once)
+        │          ──► files (FileSearch, ~1–5 ms)
+        │          ──► mail (MailSearch, ~30–90 ms)
+        │                   │
+        │                   ▼
+        │            Windows Search index ◄── classic Outlook pushes its local
+        │            (OLE DB, SystemIndex)     mailbox copy (.ost) into the index
+        │                   │
+        │                   ▼
+        │            subject, sender, date, mapi16:// address
+        │                   │
+        ▼                   ▼
+ one ranked list  ◄── email rows (ID decoded from the address)
+
+ Enter on an email ──► Outlook.Application (COM) ──► Session.GetItemFromID(id).Display()
+```
+
+## Why this approach
+
+The goal was to search the mailbox you're already signed in to, using what Windows and Outlook already provide.
+These are the options that were considered:
+
+| Option | Why it was or wasn't used |
+|---|---|
+| **Microsoft Graph** (`/me/messages?$search=`) with a token from Windows' sign-in broker (WAM) | Windows gives each sign-in token to one app, identified by an app registration. The launcher has none, and getting one wasn't an option. Using another app's identity to get a token would get around the tenant's control over which apps can read mail, so that's ruled out. |
+| **Drift's approach**: a hidden WebView2 running Outlook on the web, reusing the token its page sends | Same problem: it reuses Outlook on the web's token. It would also keep a browser running in the background (150 MB or more) and depend on an undocumented API. |
+| **Opening the index address through the shell** (as Windows 7's Start did) | Tried. The `mapi16` shell folder parses the address but names the item "Microsoft Outlook", and opening it only opens another Outlook window on the Inbox, not the email. |
+| **Windows Search index + Outlook's automation (COM)** | **Used.** Outlook does the signing in and keeps the mailbox copy, Windows indexes it, and the launcher reads the index and asks Outlook to open an email. Every step is an interface Microsoft provides for other programs to use. |
+
+## What it needs
+
+- **Classic Outlook** (Outlook 2016 or later, including Microsoft 365's), with a mail profile set up.
+- **Cached Exchange Mode**, which is the default: Outlook keeps a copy of the mailbox on the PC
+  (`%LOCALAPPDATA%\Microsoft\Outlook\<address>.ost`).
+- **Windows Search** running, with Outlook in its indexed locations. That's also the default, since Outlook adds
+  itself.
+
+**New Outlook (`olk.exe`) doesn't work.** It keeps no mailbox copy for Windows to index and has no automation
+interface. If "New Outlook" is turned on, classic Outlook hands over to it, the index stops getting new mail, and
+the launcher's results slowly go out of date. Switch the toggle off in new Outlook (top right) to go back.
+
+Outlook doesn't have to be running to search, because the index is read directly. It's started, if needed, only
+to open an email.
+
+## Searching
+
+### The index query
+
+`MailSearch` sends one SQL query per search to Windows Search's OLE DB provider (`Search.CollatorDSO`), built by
+`OutlookMail.Sql`:
+
+```sql
+SELECT TOP 100 System.Subject, System.Message.FromName, System.Message.DateReceived, System.ItemUrl,
+       System.Search.AutoSummary
+FROM SystemIndex
+WHERE SCOPE='mapi16:' AND System.Kind = 'email' AND CONTAINS(*, '"bonus*" AND "break*"')
+ORDER BY System.Message.DateReceived DESC
+```
+
+- `SCOPE='mapi16:'` limits the query to Outlook's items. `mapi16` is Outlook 2016 and later; Outlook 2013 used
+  `mapi15` and isn't supported.
+- `System.Kind = 'email'` keeps emails only. Attachments are indexed as separate items with kind "document", so
+  they're excluded.
+- `CONTAINS(*, …)` searches every indexed property: subject, sender, recipients and body.
+- The query asks for the 100 newest matches (`MainWindow.MaxMail`), and all of them are shown, ranked as described
+  below. They rank below apps and files, so they can't crowd those out. A short word can match thousands of
+  emails, so there's still a ceiling; past it, search in Outlook.
+
+### What the index returns
+
+| Property | .NET type | Used as |
+|---|---|---|
+| `System.Subject` | `string` | The row's name |
+| `System.Message.FromName` | `string[]`, one name per sender | The sender, joined with ", " (`OutlookMail.Text`) |
+| `System.Message.DateReceived` | `DateTime`, in UTC | When it came, converted to local time |
+| `System.ItemUrl` | `string` | The email's ID (see [Opening an email](#opening-an-email)) |
+| `System.Search.AutoSummary` | `string`, the start of the text with the email's line breaks and spacing | The preview, made one line (`OutlookMail.Preview`) |
+
+The sender is a list (`string[]`), not a string. Reading it as a string gives nothing, which is why the first version
+showed no sender line.
+
+### From typed text to a condition
+
+`OutlookMail.Condition` turns what was typed into the `CONTAINS` condition:
+
+- Each run of letters and digits becomes a word, and each word is matched as the start of a word (`"bon*"`), as
+  Outlook's own search does. Every word has to match (`AND`).
+- Everything else separates words, so `BP-26.2` becomes `"BP*" AND "26*" AND "2*"`. Quotes, apostrophes and
+  brackets never reach the query. That's what keeps typed text from being read as SQL or as `CONTAINS` syntax; no
+  escaping is needed.
+- Mail is searched only from **three characters** typed (`OutlookMail.MinQueryLength`). Fewer than that starts a
+  word in nearly every email.
+
+### Ranking
+
+Emails are ranked as Outlook lists what it finds: newest first. `OutlookMail.Score` first sorts emails by **where**
+the words were found, then by **how new** each email is:
+
+| Found in | Score | On the files' scale (`FileMatch`, `Matcher`) |
+|---|---|---|
+| The **subject** | 600 | Like a file found inside its name; below one whose name starts with the words |
+| The **sender's name** | 500 | Below that |
+| Only the **body**, recipients and so on (the index found it, the subject and sender don't have it) | 300 | The loosest match (`Matcher.Fuzzy`) |
+
+Then age takes something off: `50 × days ÷ (days + 30)`. That's 25 at a month and 40 at four months, and it
+approaches 50 without ever reaching it. So:
+
+- **The newest comes first.** Within one kind of match, an older email always scores lower. Two dates never tie,
+  however far back they are.
+- **The kind of match comes before age.** Age never takes 50, and the kinds are at least 100 apart, so a five-year-old
+  subject match still ranks above today's sender match.
+- **A subject's length doesn't count**, nor where in it the words are. The first version scored subjects like file
+  names, where a shorter name and an earlier match rank higher. For emails that put them in no recognisable order:
+  for "Re:", a "Re:" from 20 November came above one from today.
+- **Emails rank below apps and files named as well.** A subject is a sentence, not a name you'd type: an email with
+  the subject "Bonus" scores 600, and `Bonus.xlsx` scores 1000.
+
+### What a row shows
+
+The row is laid out as in Outlook's message list:
+
+```
+┌──────┬────────────────────────────────────────────────────────────────┬──────────┐
+│ [O]  │ Re: Quarterly planning                                         │ 12:32 pm │
+│      │ Abena Mensah · Thanks, everyone. Here's where we landed on…    │          │
+└──────┴────────────────────────────────────────────────────────────────┴──────────┘
+```
+
+| Where | What | From |
+|---|---|---|
+| Icon | Outlook's own icon, as an app's row shows its own, read from Outlook's program (`MailSearch.OutlookPath`, from Windows' `App Paths\OUTLOOK.EXE`). The mail glyph (U+E715) stands in until it's read, or if Outlook isn't found. | `FileIconKey.For(<OUTLOOK.EXE>)` |
+| Name | The subject, or "(No subject)" | `System.Subject` |
+| Under the name | Who sent it, a shade darker (as a file's folder is), then ` · ` and the start of its text in the lighter shade, cut where the row ends | `System.Message.FromName`, `System.Search.AutoSummary` |
+| Right | When it came | `System.Message.DateReceived` |
+
+The second line is `ResultItem.Subtitle`, a lead and a trail drawn as two runs of one text block in the row's
+second-line style (`LocationTextStyle`). If there's no sender, it's the preview alone; if there's no preview, the
+sender alone; if neither, there's no second line. A file's second line (`Location`) and an email's never appear
+together.
+
+The preview is the index's summary on one line: line breaks, tabs and runs of spaces, which lay out an email, become
+one space each, and it's cut at 200 characters, more than the line holds at its widest.
+
+The date reads as Outlook's message list does (`OutlookMail.When`):
+
+| Arrived | Shown |
+|---|---|
+| Today | The time, in your format (`12:32`, `12:32 pm`) |
+| Yesterday | `Yesterday` |
+| Earlier in the last week | The day, `Mon` |
+| Earlier this year | `12 Nov`, or `Nov 12` where the culture puts the month first |
+| Before this year | The short date, `12/11/2025` |
+
+## Opening an email
+
+### The ID is in the address
+
+Every item in the index has an address (`System.ItemUrl`). For an email it looks like this:
+
+```
+mapi16://{S-1-12-1-…}/someone@contoso.com($ded180b)/0/Inbox/곯가가가걸...갠가
+          └─ user SID   └─ mailbox                  └─ folder path └─ the email's ID
+```
+
+The last part of the path is the ID Outlook opens the email by, with each byte written as one Hangul character:
+U+AC00 is byte `00`, U+AC01 is `01`, up to U+ACFF for `FF`. `OutlookMail.EntryIdOf` turns it back into hex:
+
+```
+곯 가 가 가 …  →  EF 00 00 00 …  →  "EF000000B84CCC3C…04012000"
+```
+
+For a cached Exchange mailbox it's a 24-byte short ID:
+
+| Bytes | What |
+|---|---|
+| `EF000000` | Flags |
+| next 16 | The mail store's provider ID (the same 16 bytes that follow the flags in the email's full EntryID) |
+| last 4 | The email's record in the `.ost` file (its low bits are `04`, "normal message") |
+
+Outlook's `Session.GetItemFromID` accepts this short ID as it is; no store ID is needed. It doesn't accept the same
+bytes with the flags set to `00000000`. That was tested in Inbox, Sent Items and Deleted Items, and every sampled
+email opened as the right one.
+
+`EntryIdOf` returns null, and the row is skipped, for:
+
+- an address that isn't `mapi16://`
+- an attachment's address, which continues past its email's: `…/<id>/at=…:offer.pdf`
+- a last part with any character outside U+AC00–U+ACFF
+
+### Asking Outlook to open it
+
+`MailSearch.Open` runs on its own single-threaded COM thread:
+
+1. `Type.GetTypeFromProgID("Outlook.Application")` and `Activator.CreateInstance` get the running Outlook, or start
+   one. Outlook only ever runs once per user.
+2. `Session.GetItemFromID(id)` gets the email.
+3. `AllowSetForegroundWindow(ASFW_ANY)`, so Outlook's window can come to the front once the launcher hides.
+4. `Display()` opens it in its own window.
+5. Every COM object is released at once. If the launcher started Outlook just for this, Outlook can then close with
+   the email's window instead of being kept running by the launcher.
+
+Opening an email isn't recorded in the usage book (`App.RecordLaunch`), unlike apps and files. An email is rarely
+opened twice, and recording them would fill the book.
+
+## How results reach the list
+
+`MainWindow.Refresh` runs on each keystroke:
+
+1. Apps, commands and Settings are scored straight away.
+2. Files and mail are searched at the same time, off the UI thread. A newer keystroke cancels both (`_search`).
+3. Files usually come back within `FileWait` (30 ms). The list is drawn with apps and files, or with apps alone
+   first if files take longer.
+4. Mail usually takes longer (30–90 ms). When it arrives, the list is drawn again with the emails in.
+
+**An email never moves the top row.** An email that arrives after the list was drawn is placed no higher than the
+row already at the top, so pressing Enter right away still opens what you saw there. If you had moved the selection,
+it stays on that row (`keepSelection`).
+
+Enter on an email row (`EntryKind.Mail`, ID `mail:<EntryID>`) hides the launcher and opens the email. Ctrl+Enter
+does the same; there's no second action for emails.
+
+## Threads, failures and performance
+
+| What | Where | Why |
+|---|---|---|
+| Index queries | `MailSearch`'s "Mail" thread (single-threaded COM, below-normal priority), one at a time | One OLE DB connection is opened once and kept, so a search doesn't pay to connect |
+| Skipping stale searches | Checked before each query and between rows | Fast typing queues searches; ones a newer keystroke has made pointless don't run |
+| Opening | `MailSearch`'s "Outlook" thread (single-threaded COM) | Outlook's automation calls don't block the UI |
+
+**If the index can't be reached** (Windows Search is off, or the provider fails), the error is logged (`App.Log`),
+the connection is dropped, and no mail is searched for a minute (`RetryAfter`). That stops every keystroke from
+retrying a connection that's failing. Apps and files are unaffected.
+
+**If there's no Outlook mail in the index** (no classic Outlook, or new Outlook only), the query just finds nothing.
+
+**If opening fails** (Outlook not installed, or the email deleted since the search), the error is logged and nothing
+opens.
+
+Measured on one mailbox: the connection opens in about 70 ms (once), and a search takes 30–90 ms.
+
+## Setting
+
+In `%LOCALAPPDATA%\Launcher\settings.json`:
+
+```json
+"SearchMail": true
+```
+
+`false` turns mail off in the results. It's on by default and costs nothing when there's no Outlook mail in the
+index.
+
+## Limits
+
+- **Classic Outlook only.** New Outlook's mail isn't indexed (see [What it needs](#what-it-needs)).
+- **Only what's on the PC.** Cached Exchange Mode keeps a window of recent mail (Outlook's "Download email for the
+  past…" setting, 1 year by default). Older mail on the server isn't in the index, so it isn't found.
+- **Emails only.** Attachment contents are indexed, but attachment hits are left out. A later version could show
+  them as the email they're attached to.
+- **Every folder is searched**, including Deleted Items and Junk.
+- **Shared mailboxes and other accounts** are found if Outlook caches and indexes them, but this was only tested
+  with the primary mailbox.
+- **Dates** are taken to be UTC, as Windows Search documents. That couldn't be confirmed on a PC whose clock is on
+  UTC; if it's wrong, times will be off by the time zone's offset elsewhere.
+
+## Troubleshooting
+
+**No emails show up.** Check that the index has Outlook mail (PowerShell):
+
+```powershell
+$c = New-Object -ComObject ADODB.Connection
+$c.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
+$r = $c.Execute("SELECT TOP 5 System.Subject, System.Message.DateReceived FROM SystemIndex WHERE SCOPE='mapi16:' AND System.Kind = 'email' ORDER BY System.Message.DateReceived DESC")
+while (-not $r.EOF) { "$($r.Fields.Item(1).Value)  $($r.Fields.Item(0).Value)"; $r.MoveNext() }
+```
+
+- **Nothing comes back:** classic Outlook isn't set up, isn't in Cached Exchange Mode, or indexing hasn't run.
+  Outlook's own events (Event Viewer › Windows Logs › Application, source "Outlook") say when a store is pushed to
+  the index (event 29), when the mailbox copy is being set up (event 25), and when indexing failed (event 36).
+- **Only old mail comes back:** Outlook has probably switched to new Outlook. Check
+  `HKCU\Software\Microsoft\Office\16.0\Outlook\Preferences\UseNewOutlook`, which is `1` when it's on.
+- **Rows come back but none show in the launcher:** check that `SearchMail` is `true`, that you've typed at least
+  three characters, and look in `%LOCALAPPDATA%\Launcher` for logged errors.
+
+**An email doesn't open.** Check that classic Outlook starts on its own, then look for a logged COM error in
+`%LOCALAPPDATA%\Launcher`. Opening through COM needs classic Outlook to be registered as `Outlook.Application`.
+
+## Code and tests
+
+| File | What it does |
+|---|---|
+| `Launcher/Core/OutlookMail.cs` | UI-free logic: `MailHit`; the ID from an address (`EntryIdOf`); the condition and query (`Condition`, `Sql`); ranking (`Score`); text from the index, a sender list joined and the preview on one line (`Text`, `Preview`); the date as shown (`When`) |
+| `Launcher/MailSearch.cs` | Reads the index over OLE DB on its own thread; finds Outlook's program for its icon (`OutlookPath`); opens an email through Outlook's automation |
+| `Launcher/MainWindow.xaml.cs` | `Refresh` (mail as a third source, never above the top row once drawn), `MailRows` and `MailRow` (the rows), `Open` (Enter on an email), `MaxMail` (100) |
+| `Launcher/ResultItem.cs`, `MainWindow.xaml` | `Subtitle`: the email's second line, sender then preview |
+| `Launcher/Core/Ranking.cs` | `EntryKind.Mail` |
+| `Launcher/Core/SettingsFile.cs` | `SearchMail` |
+| `Launcher/Launcher.csproj` | `System.Data.OleDb` 10.0.0, for the OLE DB provider |
+| `Launcher.Tests/OutlookMailTests.cs` | Decoding IDs, including in nested folders, and rejecting attachments and other addresses; the condition keeping only letters and digits; the query's scope, kind and preview; ranking (newest first however long the subject, the kind of match before age, no two ages tying); joining a sender list; the preview on one line and cut; the date as shown in day-first and month-first cultures |
+
+`OutlookMail` is compiled straight into the test project with the rest of `Core/`. `MailSearch` talks to Windows
+Search and Outlook, so it's tested by running it: on the PC this was written on, a one-word search found 23 emails
+in 91 ms, and opening the newest showed it in its own window ("<subject> - Message (HTML)").

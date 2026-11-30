@@ -30,6 +30,12 @@ public sealed partial class MainWindow : Window
     /// <summary>At most this many files in the results.</summary>
     private const int MaxFiles = 20;
 
+    /// <summary>
+    /// At most this many emails in the results, the newest that match. They rank below apps and files, so they don't
+    /// crowd them out; a short word is in thousands, and past this many you'd search in Outlook.
+    /// </summary>
+    private const int MaxMail = 100;
+
     /// <summary>At most this many Settings pages, settings and Control Panel items in the results.</summary>
     private const int MaxSettings = 10;
 
@@ -70,7 +76,7 @@ public sealed partial class MainWindow : Window
     private HashSet<string> _appNames = new(StringComparer.CurrentCultureIgnoreCase);
     private readonly RunningApps _runningApps;
     private RunningSnapshot _running = RunningSnapshot.None;
-    private CancellationTokenSource? _fileSearch;
+    private CancellationTokenSource? _search;
     private bool _quitting;
     private bool _open;
     private bool _rendered;
@@ -499,13 +505,14 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Shows what matches the search. Apps, commands and Settings are ranked here at once; files are searched off
-    /// this thread and ranked among them by the same scores. A newer keystroke cancels a search still running.
+    /// Shows what matches the search. Apps, commands and Settings are ranked here at once; files, then Outlook's mail,
+    /// are searched off this thread and ranked among them by the same scores. A newer keystroke cancels a search
+    /// still running.
     /// </summary>
     private async void Refresh()
     {
-        _fileSearch?.Cancel();
-        _fileSearch = null;
+        _search?.Cancel();
+        _search = null;
         var query = Query.Text;
         var available = _entries.Where(IsAvailable).ToList();
         if (string.IsNullOrWhiteSpace(query))
@@ -519,30 +526,43 @@ public sealed partial class MainWindow : Window
             .Concat(SearchSettings(query))
             .OrderByDescending(m => m.Score)
             .ToList();
-        if (App.Files is not { } files)
-        {
-            Show(apps.Select(m => m.Row).ToList(), query);
-            return;
-        }
-
         var cancel = new CancellationTokenSource();
-        _fileSearch = cancel;
-        var search = SearchWithIcons(files, query, cancel.Token);
+        _search = cancel;
+        var files = App.Files is { } index ? FileRows(index, query, cancel.Token) : null;
+        var mail = App.Settings.SearchMail && OutlookMail.Condition(query) is not null ? MailRows(query, cancel.Token) : null;
+        var found = new List<(ResultItem Row, double Score)>();
+        var shown = false;
+        // Sorting is stable: an app and a file that score the same keep the app first. Rows that come in after the
+        // list was drawn don't take the selection from a row you'd moved it to.
+        void ShowFound()
+        {
+            Show(apps.Concat(found).OrderByDescending(m => m.Score).Select(m => m.Row).ToList(), query, keepSelection: shown);
+            shown = true;
+        }
         try
         {
-            var shownEarly = false;
-            if (await Task.WhenAny(search, Task.Delay(FileWait)) != search)
+            if (files is not null)
             {
+                if (await Task.WhenAny(files, Task.Delay(FileWait)) != files)
+                {
+                    if (cancel.IsCancellationRequested) return;
+                    ShowFound();
+                }
+                found.AddRange(await files);
                 if (cancel.IsCancellationRequested) return;
-                Show(apps.Select(m => m.Row).ToList(), query);
-                shownEarly = true;
             }
-            var hits = await search;
-            if (cancel.IsCancellationRequested) return;
-            var rows = hits.Select(h => (Row: FileRow(files, h), h.Score));
-            // Sorting is stable: an app and a file that score the same keep the app first. Files that come in
-            // after the list was drawn don't take the selection from a row you'd moved it to.
-            Show(apps.Concat(rows).OrderByDescending(m => m.Score).Select(m => m.Row).ToList(), query, keepSelection: shownEarly);
+            if (mail is not null)
+            {
+                // The index takes longer than files: what's found so far shows meanwhile.
+                if (!mail.IsCompleted) ShowFound();
+                var emails = await mail;
+                if (cancel.IsCancellationRequested) return;
+                // An email coming in after the list was drawn goes no higher than the row at its top, so Enter
+                // still opens what you saw there.
+                var top = shown ? apps.Concat(found).Select(m => m.Score).DefaultIfEmpty(double.MaxValue).Max() : double.MaxValue;
+                found.AddRange(emails.Select(m => (m.Row, Math.Min(m.Score, top))));
+            }
+            ShowFound();
         }
         catch (OperationCanceledException)
         {
@@ -555,12 +575,53 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Finds files, then has their icons ready (they nearly always are already), so rows show them from the start.</summary>
-    private static async Task<List<FileHit>> SearchWithIcons(FileSearch files, string query, CancellationToken cancel)
+    private static async Task<List<(ResultItem Row, double Score)>> FileRows(FileSearch files, string query, CancellationToken cancel)
     {
         var hits = await files.Search(query, MaxFiles, cancel);
         cancel.ThrowIfCancellationRequested();
         await FileIcons.Ensure(hits.Select(h => FileIconKey.For(h.Path, h.Attributes)));
-        return hits;
+        return hits.Select(h => (FileRow(files, h), h.Score)).ToList();
+    }
+
+    /// <summary>
+    /// An email's icon: Outlook's, as an app's row shows its own, so an email reads as Outlook's at a glance. Read
+    /// from Outlook's program, as a file's icon is; the mail glyph stands in until it's read, or if there's none.
+    /// </summary>
+    private static readonly string? MailIcon = MailSearch.OutlookPath is { } outlook ? FileIconKey.For(outlook, FileAttributes.Normal) : null;
+
+    private const string MailGlyph = "";
+
+    private const string MailPrefix = "mail:";
+
+    /// <summary>Finds emails in Outlook's mail (see <see cref="MailSearch"/>), with their icon ready.</summary>
+    private static async Task<List<(ResultItem Row, double Score)>> MailRows(string query, CancellationToken cancel)
+    {
+        var search = MailSearch.Search(query, MaxMail, cancel);
+        await Task.WhenAll(search, MailIcon is null ? Task.CompletedTask : FileIcons.Ensure([MailIcon]));
+        return (await search).Select(h => (MailRow(h), h.Score)).ToList();
+    }
+
+    /// <summary>
+    /// An email's row, laid out as Outlook's list lays one out: its subject; under it, who it's from, then the start
+    /// of its text; and on the right, when it came.
+    /// </summary>
+    private static ResultItem MailRow(MailHit hit)
+    {
+        var row = new ResultItem(new AppEntry(MailPrefix + hit.EntryId, hit.Subject, EntryKind.Mail), MailGlyph,
+            hit.Received == DateTime.MinValue ? "" : OutlookMail.When(hit.Received, DateTime.Now, System.Globalization.CultureInfo.CurrentCulture))
+        {
+            Subtitle = (hit.From.Length > 0, hit.Preview.Length > 0) switch
+            {
+                (true, true) => (hit.From, " · " + hit.Preview),
+                (true, false) => (hit.From, ""),
+                (false, true) => ("", hit.Preview),
+                _ => null,
+            },
+        };
+        if (MailIcon is null) return row;
+        if (FileIcons.TryGet(MailIcon) is { } icon) row.Icon = icon;
+        else FileIcons.FillWhenRead(row, MailIcon);
+        return row;
     }
 
     /// <summary>
@@ -771,6 +832,15 @@ public sealed partial class MainWindow : Window
             HideLauncher();
             var path = item.Id;
             Run(() => (newWindow ? FileSearch.Reveal(path) : FileSearch.Open(path)).GetAwaiter().GetResult());
+            return;
+        }
+
+        if (item.Entry.Kind == EntryKind.Mail)
+        {
+            // Not counted for ranking: an email is rarely opened twice, and they'd fill the usage book.
+            HideLauncher();
+            var entryId = item.Id[MailPrefix.Length..];
+            Run(() => MailSearch.Open(entryId).GetAwaiter().GetResult());
             return;
         }
 

@@ -7,6 +7,7 @@ public enum EntryKind
     File,
     Folder,
     Setting,
+    Mail,
 }
 
 /// <summary>
