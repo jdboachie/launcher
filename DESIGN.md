@@ -53,6 +53,10 @@ How the launcher looks and behaves. These rules come from the owner's correction
   Why: matching Windows makes results recognisable at a glance.
   <!-- 2026-11-30: settings should have icons like Start -->
 
+- **Image and video files show their thumbnail in the 28px icon cell, in its own proportions with a hairline border, and their type's icon as a 14px badge on the bottom-right corner, as Spotlight does. Other files (documents included) keep their type's icon.**
+  Why: at 28px a picture or a frame is recognisable; a document's page is a near-blank sheet that says less than its type's icon.
+  <!-- 2026-11-30: "image previews for image files. generally, file thumbnails with a file icon as a badge", then "consider if spotlight does it. consider the size of the thumnails and whether it'll be useful" -->
+
 ## Interaction
 
 - **Rows ignore the pointer until it moves after the list changes.** A pointer resting over the list must not highlight a row when the results change under it. Moving the pointer, clicking or scrolling re-enables hover.

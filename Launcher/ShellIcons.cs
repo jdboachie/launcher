@@ -67,9 +67,28 @@ internal static class ShellIcons
     /// <summary>The icon of a shell item in hand, for one whose path the shell can't parse back (Control Panel's tasks).</summary>
     public static IconPixels? Read(IShellItem item) => item is IShellItemImageFactory factory ? Read(factory) : null;
 
-    private static IconPixels? Read(IShellItemImageFactory factory)
+    /// <summary>
+    /// The thumbnail File Explorer shows for a file (a picture of what's in it), or null if it has none. With
+    /// <paramref name="cacheOnly"/>, only one Windows already has in its thumbnail cache, so the file isn't opened
+    /// (nor, if it's kept online only, downloaded).
+    /// </summary>
+    public static IconPixels? ReadThumbnail(string path, bool cacheOnly)
     {
-        if (factory.GetImage(new SIZE(Size, Size), SIIGBF.SIIGBF_BIGGERSIZEOK | SIIGBF.SIIGBF_ICONONLY, out var bitmap).Failed || bitmap.IsNull)
+        PInvoke.SHCreateItemFromParsingName(path, null, out IShellItemImageFactory factory).ThrowOnFailure();
+        try
+        {
+            var flags = SIIGBF.SIIGBF_BIGGERSIZEOK | SIIGBF.SIIGBF_THUMBNAILONLY | (cacheOnly ? SIIGBF.SIIGBF_INCACHEONLY : 0);
+            return Read(factory, flags);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(factory);
+        }
+    }
+
+    private static IconPixels? Read(IShellItemImageFactory factory, SIIGBF flags = SIIGBF.SIIGBF_BIGGERSIZEOK | SIIGBF.SIIGBF_ICONONLY)
+    {
+        if (factory.GetImage(new SIZE(Size, Size), flags, out var bitmap).Failed || bitmap.IsNull)
             return null;
         try
         {

@@ -591,7 +591,9 @@ public sealed partial class MainWindow : Window
     {
         var hits = await files.Search(query, MaxFiles, cancel);
         cancel.ThrowIfCancellationRequested();
-        await FileIcons.Ensure(hits.Select(h => FileIconKey.For(h.Path, h.Attributes)));
+        await Task.WhenAll(
+            FileIcons.Ensure(hits.Select(h => FileIconKey.For(h.Path, h.Attributes))),
+            FileThumbnails.Ensure(hits.Select(h => (h.Path, h.Attributes))));
         return hits.Select(h => (FileRow(files, h), h.Score)).ToList();
     }
 
@@ -714,8 +716,9 @@ public sealed partial class MainWindow : Window
     private const string SettingsGlyph = "\uE713";
 
     /// <summary>
-    /// A file's row, with the icon File Explorer shows for it. It's read before the row is made; a plain file or
-    /// folder glyph stands in only if reading it took too long, until it's done.
+    /// A file's row, with the icon File Explorer shows for it, and for an image or video, its thumbnail with the icon
+    /// as a badge. Both are read before the row is made; a plain file or folder glyph stands in only if reading the
+    /// icon took too long, and the icon alone if the thumbnail did, until they're done.
     /// </summary>
     private static ResultItem FileRow(FileSearch files, FileHit hit)
     {
@@ -729,6 +732,11 @@ public sealed partial class MainWindow : Window
         var key = FileIconKey.For(hit.Path, hit.Attributes);
         if (FileIcons.TryGet(key) is { } icon) row.Icon = icon;
         else FileIcons.FillWhenRead(row, key);
+        if (FileThumbnails.Wants(hit.Path, hit.Attributes))
+        {
+            if (FileThumbnails.TryGet(hit.Path) is { } thumbnail) row.Thumbnail = thumbnail;
+            else FileThumbnails.FillWhenRead(row, hit.Path);
+        }
         return row;
     }
 

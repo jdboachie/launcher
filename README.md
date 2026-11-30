@@ -36,7 +36,10 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   output). Files you open often rank higher, as apps do; files changed lately, a little. Each shows the icon
   File Explorer does: its type's, or its own for programs, shortcuts and customised folders like Downloads.
   Files OneDrive keeps online only are never read for an icon, since that would download them; they show
-  their type's.
+  their type's. Images and videos (as Windows perceives a type) show their thumbnail instead, with their type's
+  icon as a badge, as Spotlight shows a file: from Windows' thumbnail cache within a moment, or made in the
+  background and shown when ready (never for a file kept online only). Documents don't: at 28 pixels a page is a
+  near-blank sheet that says less than its type's icon.
   Under its name, each says where it is, which tells three folders called `docs` apart. It reads nearest first:
   the folder it's in, a shade darker, then where that is ("autoclock in Code\at"). Paths start from your own
   folder; OneDrive and SharePoint sites are named ("Checklists in Quality"). A path too long for the row gives up
@@ -193,6 +196,7 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `GlyphIcons.cs` | Draws glyphs from an icon font that isn't installed (the Settings app's own) for the rows to show |
 | `AppIcons.cs` | Apps' icons, as Start shows them, and Control Panel's |
 | `FileIcons.cs` | Files' icons, prepared from the index ahead of searches |
+| `FileThumbnails.cs` | Images' and videos' thumbnails, from Windows' thumbnail cache or made in the background |
 | `HotKey.cs` | The global shortcut, on its own thread: `RegisterHotKey`, or a keyboard hook for the Windows key on its own |
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
 | `AcrylicBackdrop.cs` | Acrylic that's always drawn as active, so it never flashes solid |

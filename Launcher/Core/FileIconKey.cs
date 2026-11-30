@@ -25,6 +25,9 @@ public static class FileIconKey
 
     public const string Folder = "folder";
 
+    /// <summary>Whether the file is kept online only, so reading it would download it.</summary>
+    public static bool IsOnlineOnly(FileAttributes attributes) => (attributes & OnlineOnly) != 0;
+
     /// <summary>The icon's key: a kind (see <see cref="IsKind"/>) or, for a file or folder with an icon of its own, its path.</summary>
     public static string For(string path, FileAttributes attributes) =>
         HasOwn(Path.GetFileName(path.AsSpan()), attributes) ? path : Kind(Path.GetFileName(path.AsSpan()), attributes);

@@ -8,6 +8,7 @@ namespace Launcher;
 public sealed class ResultItem : INotifyPropertyChanged
 {
     private ImageSource? _icon;
+    private ImageSource? _thumbnail;
     private string _detail;
     private bool _isRunning;
 
@@ -33,7 +34,29 @@ public sealed class ResultItem : INotifyPropertyChanged
     public FontFamily GlyphFont { get; }
 
     /// <summary>The glyph shows where there's no icon: always for commands, and for a file until its icon is read.</summary>
-    public Visibility GlyphVisibility => Glyph.Length > 0 && _icon is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility GlyphVisibility => Glyph.Length > 0 && _icon is null && _thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// A picture of what's in an image or video file (see <see cref="FileThumbnails"/>), shown in place of the icon,
+    /// with the icon as a badge on it, as Spotlight shows a file. Null for rows without one.
+    /// </summary>
+    public ImageSource? Thumbnail
+    {
+        get => _thumbnail;
+        set
+        {
+            _thumbnail = value;
+            Changed(nameof(Thumbnail));
+            Changed(nameof(ThumbnailVisibility));
+            Changed(nameof(IconVisibility));
+            Changed(nameof(GlyphVisibility));
+        }
+    }
+
+    public Visibility ThumbnailVisibility => _thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>The icon at full size: for every row but one with a <see cref="Thumbnail"/>, where it's the badge.</summary>
+    public Visibility IconVisibility => _thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
 
     public string Detail
     {

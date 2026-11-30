@@ -66,8 +66,18 @@
                             <ColumnDefinition Width="28" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28" />
+                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28" Visibility="{x:Bind IconVisibility, Mode=OneWay}" />
                         <FontIcon Glyph="{x:Bind Glyph}" FontFamily="{x:Bind GlyphFont}" FontSize="20" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" />
+                        <!-- An image or video: a picture of it, in its own proportions, with a hairline so a pale one
+                             doesn't melt into the row; its type's icon as a badge on the corner, as Spotlight shows one. -->
+                        <Grid Width="28" Height="28" Visibility="{x:Bind ThumbnailVisibility, Mode=OneWay}">
+                            <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="3" BorderThickness="1"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                <Image Source="{x:Bind Thumbnail, Mode=OneWay}" MaxWidth="26" MaxHeight="26" Stretch="Uniform" />
+                            </Border>
+                            <Image Source="{x:Bind Icon, Mode=OneWay}" Width="14" Height="14" Margin="0,0,-5,-4"
+                                   HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+                        </Grid>
                         <Rectangle Width="6" Style="{StaticResource RunIndicatorStyle}"
                                    Fill="{ThemeResource TextFillColorTertiaryBrush}"
                                    Visibility="{x:Bind RunningVisibility, Mode=OneWay}" />
