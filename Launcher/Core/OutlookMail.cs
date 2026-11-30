@@ -56,7 +56,8 @@ public static partial class OutlookMail
         return words.Count == 0 ? null : string.Join(" AND ", words.Select(w => $"\"{w}*\""));
     }
 
-    private static List<string> Words(string query)
+    /// <summary>What was typed, as the words it's searched by: each run of letters and digits.</summary>
+    public static List<string> Words(string query)
     {
         var words = new List<string>();
         var word = new StringBuilder();

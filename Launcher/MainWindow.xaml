@@ -65,7 +65,6 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="28" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28" />
                         <FontIcon Glyph="{x:Bind Glyph}" FontFamily="{x:Bind GlyphFont}" FontSize="20" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" />
@@ -73,29 +72,47 @@
                                    Fill="{ThemeResource TextFillColorTertiaryBrush}"
                                    Visibility="{x:Bind RunningVisibility, Mode=OneWay}" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="{x:Bind Name, Mode=OneWay}"
-                                       FontSize="14"
-                                       LineHeight="20"
-                                       TextTrimming="CharacterEllipsis" />
+                            <!-- The first line, and on its right what it is ("Application"), when an email came, or what
+                                 happened to a cloud document lately ("Amos edited this"). The right-hand caption sits on
+                                 the first line, so the second line has the row's whole width. It's a caption, as Start's
+                                 is: it says less than the name, so it's set smaller. It takes at most half the row's
+                                 text, so the name always has the other half; past that it's cut, before the name is. -->
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{x:Bind Name, Mode=OneWay}"
+                                           FontSize="14"
+                                           LineHeight="20"
+                                           TextTrimming="CharacterEllipsis"
+                                           Visibility="{x:Bind PlainVisibility}" />
+                                <!-- An email's: who it's from, then the subject, both semibold; the subject is a shade
+                                     lighter, which parts them. The words typed are highlighted, as with a highlighter pen. -->
+                                <TextBlock FontSize="14" LineHeight="20" TextTrimming="CharacterEllipsis" Visibility="{x:Bind HeadingVisibility}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           local:HighlightText.Strong="{ThemeResource TextFillColorPrimaryBrush}"
+                                           local:HighlightText.MatchBackground="{ThemeResource MatchHighlightBrush}"
+                                           local:HighlightText.MatchForeground="{ThemeResource MatchHighlightTextBrush}"
+                                           local:HighlightText.Text="{x:Bind Heading}" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{x:Bind Detail, Mode=OneWay}"
+                                           Style="{StaticResource CaptionStyle}"
+                                           MaxWidth="300"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
                             <!-- Where it is, nearest first: the folder it's in, a shade darker, then where that is. -->
                             <local:LocationText Location="{x:Bind Location}"
                                                 Visibility="{x:Bind LocationVisibility}"
                                                 TextStyle="{StaticResource LocationTextStyle}"
                                                 FolderForeground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <!-- An email's: who it's from, as dark as a folder above, then the start of its text. -->
-                            <TextBlock Visibility="{x:Bind SubtitleVisibility}" Style="{StaticResource LocationTextStyle}">
-                                <Run Text="{x:Bind SubtitleLead}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /><Run Text="{x:Bind SubtitleTrail}" />
-                            </TextBlock>
+                            <!-- An email's: the start of its text, the words typed highlighted. -->
+                            <TextBlock Visibility="{x:Bind PreviewVisibility}" Style="{StaticResource LocationTextStyle}"
+                                       local:HighlightText.MatchBackground="{ThemeResource MatchHighlightBrush}"
+                                       local:HighlightText.MatchForeground="{ThemeResource MatchHighlightTextBrush}"
+                                       local:HighlightText.Text="{x:Bind Preview}" />
                         </StackPanel>
-                        <!-- What it is ("Application"), or for a document in the cloud, what happened to it lately
-                             ("Amos edited this"). A caption, as Start's is: it says less than the name, so it's
-                             set smaller. It takes at most half the row's text, so the name always has the other half;
-                             past that it's cut, before the name is. -->
-                        <TextBlock Grid.Column="2"
-                                   Text="{x:Bind Detail, Mode=OneWay}"
-                                   Style="{StaticResource CaptionStyle}"
-                                   MaxWidth="300"
-                                   TextTrimming="CharacterEllipsis" />
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
