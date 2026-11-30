@@ -22,8 +22,8 @@ internal static class MailSearch
     private static DateTime _failedAt = DateTime.MinValue;
 
     /// <summary>
-    /// The <paramref name="limit"/> newest emails matching <paramref name="query"/>, ranked best first (see
-    /// <see cref="OutlookMail.Score"/>); none if there's too little typed, or no index.
+    /// Of the <paramref name="limit"/> newest emails matching <paramref name="query"/>, the best of each conversation,
+    /// ranked best first (see <see cref="OutlookMail.Score"/>); none if there's too little typed, or no index.
     /// </summary>
     public static Task<List<MailHit>> Search(string query, int limit, CancellationToken cancel) => Reader.Run(() =>
     {
@@ -43,14 +43,19 @@ internal static class MailSearch
             while (reader.Read())
             {
                 if (cancel.IsCancellationRequested) return [];
-                if (reader[3] is not string url || OutlookMail.EntryIdOf(url) is not { } id) continue;
-                var subject = OutlookMail.Text(reader[0]);
-                // A list, one name per sender.
-                var from = OutlookMail.Text(reader[1]);
+                object Read(OutlookMail.Column column) => reader[(int)column];
+                if (Read(OutlookMail.Column.Url) is not string url || OutlookMail.EntryIdOf(url) is not { } id) continue;
+                var subject = OutlookMail.Text(Read(OutlookMail.Column.Subject));
+                // Lists, one per sender or recipient.
+                var from = OutlookMail.Text(Read(OutlookMail.Column.FromName));
+                var fromAddress = OutlookMail.Text(Read(OutlookMail.Column.FromAddress));
+                var to = OutlookMail.Text(Read(OutlookMail.Column.ToName));
                 // The index gives times in UTC.
-                var received = reader[2] is DateTime at ? DateTime.SpecifyKind(at, DateTimeKind.Utc).ToLocalTime() : DateTime.MinValue;
-                hits.Add(new MailHit(subject.Length > 0 ? subject : "(No subject)", from, received, id,
-                    OutlookMail.Score(query, subject, from, received, now), OutlookMail.Preview(reader[4])));
+                var received = Read(OutlookMail.Column.Received) is DateTime at ? DateTime.SpecifyKind(at, DateTimeKind.Utc).ToLocalTime() : DateTime.MinValue;
+                var flagged = Read(OutlookMail.Column.Flagged) is true;
+                var score = OutlookMail.Score(query, subject, from + " " + fromAddress, to, received, flagged, now);
+                hits.Add(new MailHit(subject.Length > 0 ? subject : "(No subject)", from, received, id, score,
+                    OutlookMail.Preview(Read(OutlookMail.Column.Summary)), OutlookMail.Text(Read(OutlookMail.Column.Conversation))));
             }
         }
         catch (Exception e) when (e is OleDbException or InvalidOperationException or COMException)
@@ -61,7 +66,7 @@ internal static class MailSearch
             _failedAt = DateTime.UtcNow;
             return [];
         }
-        return hits.OrderByDescending(h => h.Score).ToList();
+        return OutlookMail.BestOfEachConversation(hits);
     });
 
     /// <summary>Classic Outlook's program, as it registers itself with Windows; null if it isn't installed. Its icon is the emails'.</summary>

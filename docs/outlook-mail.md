@@ -80,7 +80,8 @@ to open an email.
 
 ```sql
 SELECT TOP 100 System.Subject, System.Message.FromName, System.Message.DateReceived, System.ItemUrl,
-       System.Search.AutoSummary
+       System.Search.AutoSummary, System.Message.FromAddress, System.Message.ToName, System.IsFlagged,
+       System.Message.ConversationID
 FROM SystemIndex
 WHERE SCOPE='mapi16:' AND System.Kind = 'email' AND CONTAINS(*, '"bonus*" AND "break*"')
 ORDER BY System.Message.DateReceived DESC
@@ -91,8 +92,8 @@ ORDER BY System.Message.DateReceived DESC
 - `System.Kind = 'email'` keeps emails only. Attachments are indexed as separate items with kind "document", so
   they're excluded.
 - `CONTAINS(*, …)` searches every indexed property: subject, sender, recipients and body.
-- The query asks for the 100 newest matches (`MainWindow.MaxMail`), and all of them are shown, ranked as described
-  below. They rank below apps and files, so they can't crowd those out. A short word can match thousands of
+- The query asks for the 100 newest matches (`MainWindow.MaxMail`). All of them are shown, one per conversation,
+  ranked as described below. They rank below apps and files, so they can't crowd those out. A short word can match thousands of
   emails, so there's still a ceiling; past it, search in Outlook.
 
 ### What the index returns
@@ -104,9 +105,13 @@ ORDER BY System.Message.DateReceived DESC
 | `System.Message.DateReceived` | `DateTime`, in UTC | When it came, converted to local time |
 | `System.ItemUrl` | `string` | The email's ID (see [Opening an email](#opening-an-email)) |
 | `System.Search.AutoSummary` | `string`, the start of the text with the email's line breaks and spacing | The preview, made one line (`OutlookMail.Preview`) |
+| `System.Message.FromAddress` | `string[]` | Ranking: a company's name in the sender's address counts as the sender |
+| `System.Message.ToName` | `string[]` | Ranking: a recipient's name counts half |
+| `System.IsFlagged` | `bool` | Ranking: a flagged email ranks as if it came today |
+| `System.Message.ConversationID` | `string`, 32 hex digits | One row per conversation |
 
-The sender is a list (`string[]`), not a string. Reading it as a string gives nothing, which is why the first version
-showed no sender line.
+The sender and recipients are lists (`string[]`), not strings. Reading one as a string gives nothing, which is why
+the first version showed no sender line. `OutlookMail.Column` names each column's place in a row.
 
 ### From typed text to a condition
 
@@ -122,22 +127,34 @@ showed no sender line.
 
 ### Ranking
 
-Emails are ranked as Outlook lists what it finds: newest first. `OutlookMail.Score` first sorts emails by **where**
-the words were found, then by **how new** each email is:
+The ranking guesses which email you mean. What people type to find an email is nearly always a word of its subject
+or who sent it, often both: "abena bonus" means Abena's email about the bonus. So `OutlookMail.Score` counts **each
+word typed** by where it's found, splitting what was typed as the condition does (`BP-26.2` is three words), and
+matching each as the start of a word, as the index did:
 
-| Found in | Score | On the files' scale (`FileMatch`, `Matcher`) |
+| Each word found in | Counts | |
 |---|---|---|
-| The **subject** | 600 | Like a file found inside its name; below one whose name starts with the words |
-| The **sender's name** | 500 | Below that |
-| Only the **body**, recipients and so on (the index found it, the subject and sender don't have it) | 300 | The loosest match (`Matcher.Fuzzy`) |
+| The **subject**, or the **sender's name or address** | 1 | What you'd remember an email by. The address finds a company: "contoso" finds mail from `@contoso.com` |
+| A **recipient's name** | ½ | Mail you sent someone, or that copied them in; weaker, since mass emails name many |
+| Neither (the index found it in the body) | 0 | |
+
+The score is `300 + 300 × counted ÷ words`, on the files' scale (`FileMatch`, `Matcher`): every word in the subject
+or sender scores 600, like a file found inside its name and below one whose name starts with the words; none of them
+there scores 300, the loosest match (`Matcher.Fuzzy`).
 
 Then age takes something off: `50 × days ÷ (days + 30)`. That's 25 at a month and 40 at four months, and it
-approaches 50 without ever reaching it. So:
+approaches 50 without ever reaching it. A **flagged** email loses nothing, because you flagged it to come back to,
+so it's current however old it is. So:
 
-- **The newest comes first.** Within one kind of match, an older email always scores lower. Two dates never tie,
+- **The newest comes first.** Of emails that match as well, an older one always scores lower. Two dates never tie,
   however far back they are.
-- **The kind of match comes before age.** Age never takes 50, and the kinds are at least 100 apart, so a five-year-old
-  subject match still ranks above today's sender match.
+- **How well it matches comes before age.** For a word or two typed, matches are at least 75 apart, more than age
+  ever takes, so a five-year-old subject match still ranks above today's email that has the word only in its body.
+  With four or more words, steps get smaller than 50 and a much newer email can pass one that matches a little
+  better.
+- **A conversation shows once** (`OutlookMail.BestOfEachConversation`), as its best match, which is nearly always its
+  newest message, as Outlook's conversation view shows it. Opening it shows the latest of the thread; ten replies
+  don't fill ten rows. An email with no conversation ID stands alone.
 - **A subject's length doesn't count**, nor where in it the words are. The first version scored subjects like file
   names, where a shorter name and an earlier match rank higher. For emails that put them in no recognisable order:
   for "Re:", a "Re:" from 20 November came above one from today.

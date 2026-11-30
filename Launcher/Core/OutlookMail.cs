@@ -8,7 +8,7 @@ namespace Launcher;
 /// opens it by (<paramref name="EntryId"/>), and the start of its text (<paramref name="Preview"/>, as Outlook's
 /// list shows under the subject).
 /// </summary>
-public sealed record MailHit(string Subject, string From, DateTime Received, string EntryId, double Score, string Preview = "");
+public sealed record MailHit(string Subject, string From, DateTime Received, string EntryId, double Score, string Preview = "", string Conversation = "");
 
 /// <summary>
 /// Classic Outlook's mail, as Windows Search indexes it. Outlook keeps a copy of the mailbox on this PC and hands it
@@ -79,40 +79,72 @@ public static class OutlookMail
     /// "document" items, not "email" ones.
     /// </summary>
     public static string Sql(string condition, int top) =>
-        $"SELECT TOP {top} System.Subject, System.Message.FromName, System.Message.DateReceived, System.ItemUrl, System.Search.AutoSummary " +
+        $"SELECT TOP {top} {string.Join(", ", Columns)} " +
         $"FROM SystemIndex WHERE SCOPE='{Scope}' AND System.Kind = 'email' AND CONTAINS(*, '{condition}') " +
         "ORDER BY System.Message.DateReceived DESC";
 
-    // Where the words were found, on the same scale as files (see FileMatch). A subject is a sentence, not a name
-    // you'd type, so an email found by it ranks with a file found inside its name, below one whose name starts with
-    // the words; one found by its sender, below that; one found only in its body, as the loosest match.
-    private const double InSubject = Matcher.Substring;
-    private const double InSender = 500;
-    private const double InBody = Matcher.Fuzzy;
+    /// <summary>What the query reads of each email, in this order (see <see cref="Column"/>).</summary>
+    public static readonly string[] Columns =
+    [
+        "System.Subject", "System.Message.FromName", "System.Message.DateReceived", "System.ItemUrl",
+        "System.Search.AutoSummary", "System.Message.FromAddress", "System.Message.ToName", "System.IsFlagged",
+        "System.Message.ConversationID",
+    ];
 
-    /// <summary>The most an email's age takes from its score: less than the gap between two kinds of match.</summary>
+    /// <summary>Where each of <see cref="Columns"/> is in a row the query returns.</summary>
+    public enum Column { Subject, FromName, Received, Url, Summary, FromAddress, ToName, Flagged, Conversation }
+
+    // On the same scale as files (see FileMatch). A subject is a sentence, not a name you'd type, so an email whose
+    // subject or sender has every word ranks with a file found inside its name, below one whose name starts with
+    // them; one the index found only by its body, as the loosest match. Between the two, by how many of the words
+    // are in the subject or sender (a recipient counts half).
+    private const double InHeader = Matcher.Substring;
+    private const double InBody = Matcher.Fuzzy;
+    private const double InRecipients = 0.5;
+
+    /// <summary>The most an email's age takes from its score.</summary>
     private const double MaxAge = 50;
 
     /// <summary>
-    /// How well an email matches: by where the words were found (its subject, then its sender, then only its body),
-    /// then by how new it is, as Outlook lists what it finds, newest first. How long a subject is, or where in it
-    /// the words are, doesn't count: of two emails found by their subjects, the newer comes first.
+    /// How likely an email is to be the one you mean. What you type is most often a word of its subject or who it's
+    /// from ("abena bonus": Abena's email about the bonus), in any mix, so each word counts where it's found: in the
+    /// subject or the sender's name or address in full, in a recipient's name by half, only in the body not at all.
+    /// Then the newer first, as Outlook lists what it finds; a flagged email is one you've kept to come back to, so
+    /// it ranks as if it came today. How long a subject is, or where in it the words are, doesn't count.
     /// </summary>
-    public static double Score(string query, string subject, string from, DateTime received, DateTime now)
+    public static double Score(string query, string subject, string from, string to, DateTime received, bool flagged, DateTime now)
     {
-        var tokens = query.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var found = FileMatch.Score(tokens, subject) > 0 ? InSubject : FileMatch.Score(tokens, from) > 0 ? InSender : InBody;
-        return found - Age(received, now);
+        var words = Words(query);
+        if (words.Count == 0) return InBody - Age(received, now);
+        var header = Words(subject + " " + from);
+        var recipients = Words(to);
+        var found = words.Sum(w => header.Any(h => Starts(h, w)) ? 1 : recipients.Any(r => Starts(r, w)) ? InRecipients : 0);
+        return InBody + (InHeader - InBody) * found / words.Count - (flagged ? 0 : Age(received, now));
     }
+
+    private static bool Starts(string word, string typed) => word.StartsWith(typed, StringComparison.CurrentCultureIgnoreCase);
 
     /// <summary>
     /// What an email's age takes from its score: more the older it is, so no two ages tie, but never
-    /// <see cref="MaxAge"/>, so an old email never falls below a newer one found a looser way. Half of it at a month.
+    /// <see cref="MaxAge"/>, so an old email never falls below a newer one with fewer of the words where you'd look.
+    /// Half of it at a month.
     /// </summary>
     private static double Age(DateTime received, DateTime now)
     {
         var days = Math.Max(0, (now - received).TotalDays);
         return MaxAge * days / (days + 30);
+    }
+
+    /// <summary>
+    /// The best of each conversation, best first: a thread found ten times shows once, as its best match (most often
+    /// its newest message), as Outlook's conversation view shows it. An email with no conversation is its own.
+    /// </summary>
+    public static List<MailHit> BestOfEachConversation(IEnumerable<MailHit> hits)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return hits.OrderByDescending(h => h.Score).ThenByDescending(h => h.Received)
+            .Where(h => h.Conversation.Length == 0 || seen.Add(h.Conversation))
+            .ToList();
     }
 
     /// <summary>

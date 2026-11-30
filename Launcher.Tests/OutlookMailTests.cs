@@ -64,43 +64,92 @@ public class OutlookMailTests
         Assert.Contains("CONTAINS(*, '\"bonus*\"')", sql);
     }
 
+    private static double Score(string query, string subject, string from = "", string to = "", DateTime? received = null, bool flagged = false) =>
+        OutlookMail.Score(query, subject, from, to, received ?? Now, flagged, Now);
+
     [Fact]
-    public void ASubjectMatchBeatsASenderMatchBeatsOneInTheBody()
+    public void ASubjectOrSenderMatchBeatsARecipientMatchBeatsOneInTheBody()
     {
-        var subject = OutlookMail.Score("bonus", "Your Bonus Breakdown", "Payroll", Now, Now);
-        var sender = OutlookMail.Score("bonus", "Hello", "Bonus Team", Now, Now);
-        var body = OutlookMail.Score("bonus", "Hello", "Payroll", Now, Now);
-        Assert.True(subject > sender, $"{subject} > {sender}");
-        Assert.True(sender > body, $"{sender} > {body}");
+        var subject = Score("bonus", "Your Bonus Breakdown", "Payroll");
+        var sender = Score("abena", "Hello", "Abena Mensah");
+        var recipient = Score("kofi", "Hello", "Payroll", "Kofi Owusu");
+        var body = Score("bonus", "Hello", "Payroll");
+        Assert.Equal(subject, sender);
+        Assert.True(sender > recipient, $"{sender} > {recipient}");
+        Assert.True(recipient > body, $"{recipient} > {body}");
     }
 
     [Fact]
+    public void WordsCanBeFoundInTheSubjectAndTheSenderTogether() =>
+        // "abena bonus": Abena's email about the bonus, as much as one with both words in its subject.
+        Assert.Equal(Score("abena bonus", "Abena's bonus"), Score("abena bonus", "Your Bonus Breakdown", "Abena Mensah"));
+
+    [Fact]
+    public void AnEmailWithMoreOfTheWordsInItsSubjectOrSenderRanksHigher() =>
+        Assert.True(Score("abena bonus", "Hello", "Abena Mensah") > Score("abena bonus", "Hello", "Payroll"));
+
+    [Fact]
+    public void TheSendersAddressCounts() =>
+        // A company's name, found in who it's from.
+        Assert.Equal(Score("contoso", "Contoso"), Score("contoso", "Hello", "Abena Mensah ama@contoso.com"));
+
+    [Fact]
+    public void WordsAreSplitAsTheIndexSplitsThem() =>
+        // "BP-26.2" is found by the index as three words; the subject has all three.
+        Assert.Equal(Score("bonus", "Bonus"), Score("BP-26.2", "Release BP-26.2 notes"));
+
+    [Fact]
+    public void AWordMustStartAWordInTheSubject() =>
+        Assert.True(Score("port", "Report") < Score("port", "Port of Tema"));
+
+    [Fact]
     public void ASubjectMatchRanksBelowAFileNamedTheSame() =>
-        Assert.True(OutlookMail.Score("bonus", "Bonus", "", Now, Now) < FileMatch.Score(["bonus"], "Bonus.xlsx"));
+        Assert.True(Score("bonus", "Bonus") < FileMatch.Score(["bonus"], "Bonus.xlsx"));
 
     [Fact]
     public void OfTheSameMatchTheNewerComesFirst() =>
-        Assert.True(OutlookMail.Score("bonus", "Bonus", "", Now.AddDays(-1), Now) > OutlookMail.Score("bonus", "Bonus", "", Now.AddDays(-20), Now));
+        Assert.True(Score("bonus", "Bonus", received: Now.AddDays(-1)) > Score("bonus", "Bonus", received: Now.AddDays(-20)));
 
     [Fact]
     public void OfEmailsFoundByTheirSubjectsTheNewerComesFirstHoweverLongTheSubject() =>
-        // "Re:" starts the long one's subject, and is further into the short one's; neither counts.
+        // "Re" starts the long one's subject, and is further into the short one's; neither counts.
         Assert.True(
-            OutlookMail.Score("Re:", "Re: Introducing Entra: Our Internal Project Application System", "", Now.AddHours(-1), Now) >
-            OutlookMail.Score("Re:", "Fwd Re: Wedding", "", Now.AddDays(-10), Now));
+            Score("Re:", "Re: Introducing Entra: Our Internal Project Application System", received: Now.AddHours(-1)) >
+            Score("Re:", "Fwd Re: Wedding", received: Now.AddDays(-10)));
 
     [Fact]
     public void EmailsOfAnyAgeAreInTheOrderTheyCame() =>
         // Years apart, still apart: no age is old enough to tie with an older one.
-        Assert.True(OutlookMail.Score("bonus", "Bonus", "", Now.AddYears(-2), Now) > OutlookMail.Score("bonus", "Bonus", "", Now.AddYears(-3), Now));
+        Assert.True(Score("bonus", "Bonus", received: Now.AddYears(-2)) > Score("bonus", "Bonus", received: Now.AddYears(-3)));
 
     [Fact]
-    public void AnOldSubjectMatchStillBeatsANewSenderMatch() =>
-        Assert.True(OutlookMail.Score("bonus", "Bonus", "", Now.AddYears(-5), Now) > OutlookMail.Score("bonus", "Hello", "Bonus Team", Now, Now));
+    public void AnOldSubjectMatchStillBeatsANewRecipientMatch() =>
+        Assert.True(Score("kofi", "Kofi", received: Now.AddYears(-5)) > Score("kofi", "Hello", "Payroll", "Kofi Owusu"));
 
     [Fact]
-    public void AnOldSenderMatchStillBeatsANewOneInTheBody() =>
-        Assert.True(OutlookMail.Score("bonus", "Hello", "Bonus Team", Now.AddYears(-5), Now) > OutlookMail.Score("bonus", "Hello", "Payroll", Now, Now));
+    public void AnOldRecipientMatchStillBeatsANewOneInTheBody() =>
+        Assert.True(Score("kofi", "Hello", "Payroll", "Kofi Owusu", Now.AddYears(-5)) > Score("kofi", "Hello", "Payroll"));
+
+    [Fact]
+    public void AFlaggedEmailRanksAsIfItCameToday() =>
+        Assert.Equal(Score("bonus", "Bonus"), Score("bonus", "Bonus", received: Now.AddYears(-1), flagged: true));
+
+    [Fact]
+    public void AConversationShowsOnceAsItsBestMatch()
+    {
+        MailHit Hit(string subject, double score, string conversation, int daysAgo = 0) =>
+            new(subject, "Abena Mensah", Now.AddDays(-daysAgo), subject, score, Conversation: conversation);
+        var best = OutlookMail.BestOfEachConversation(
+        [
+            Hit("Re: Bonus", 590, "A", daysAgo: 2),
+            Hit("Re: Re: Bonus", 595, "A"),
+            Hit("Lunch", 300, ""),
+            Hit("Bonus", 580, "A", daysAgo: 9),
+            Hit("Also lunch", 300, ""),
+            Hit("Bonus round", 592, "B"),
+        ]);
+        Assert.Equal(["Re: Re: Bonus", "Bonus round", "Lunch", "Also lunch"], best.Select(h => h.Subject).ToArray());
+    }
 
     [Fact]
     public void SendersComeAsAListAndAreJoined() =>
