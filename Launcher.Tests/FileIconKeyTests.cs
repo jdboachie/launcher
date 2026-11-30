@@ -82,7 +82,7 @@ public class FileIconKeyTests
         builder.Add(@"C:\u", "Plan.docx", isFolder: false, DateTime.UtcNow, FileAttributes.Archive | OnlineOnly);
         var index = new FileIndex();
         index.Replace(builder);
-        var hits = index.Search("o", 10, DateTime.UtcNow).ToDictionary(h => h.Name, h => h.Attributes);
+        var hits = index.Search("do", 10, DateTime.UtcNow).ToDictionary(h => h.Name, h => h.Attributes);
         Assert.Equal(FileAttributes.Directory | FileAttributes.ReadOnly, hits["Downloads"]);
         Assert.Equal(FileAttributes.Archive | OnlineOnly, hits["Plan.docx"]);
     }

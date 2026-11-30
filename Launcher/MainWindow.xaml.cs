@@ -11,6 +11,7 @@ using Windows.System;
 using Windows.UI.Core;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace Launcher;
 
@@ -18,19 +19,31 @@ public sealed partial class MainWindow : Window
 {
     private const int WidthDips = 680;
     private const int HeightDips = 476;
-    private const int PageRows = 8;
+    private const int PageRows = 6;
 
-    /// <summary>Files are searched from this many letters typed: one letter is in most names.</summary>
-    private const int FileQueryMinLength = 2;
+    /// <summary>
+    /// Settings are searched from this many letters typed: one would list ten of Settings' pages above everything
+    /// else. Files are searched from the first (one letter finds only names that start with it, see <see cref="FileMatch"/>).
+    /// </summary>
+    private const int SettingsQueryMinLength = 2;
 
     /// <summary>At most this many files in the results.</summary>
     private const int MaxFiles = 20;
+
+    /// <summary>At most this many Settings pages, settings and Control Panel items in the results.</summary>
+    private const int MaxSettings = 10;
 
     /// <summary>
     /// How long the results wait for files before showing without them. Files nearly always come in well under
     /// this, and the list is drawn once, with them; on a very large index the apps show first and files follow.
     /// </summary>
     private static readonly TimeSpan FileWait = TimeSpan.FromMilliseconds(30);
+
+    /// <summary>
+    /// How long Ctrl is held on its own before the selected row says what Ctrl+Enter does, as Spotlight does with ⌘.
+    /// Ctrl used as a modifier (Ctrl+Enter, Ctrl+V) is let go or joined by its key well within this, so it never shows.
+    /// </summary>
+    private static readonly TimeSpan CtrlHold = TimeSpan.FromMilliseconds(250);
 
     /// <summary>The account picture's largest size: 40 in the account menu (the footer's is 32).</summary>
     private const int PictureDips = 40;
@@ -42,11 +55,19 @@ public sealed partial class MainWindow : Window
     private const string SleepId = "power:sleep";
     private const string HibernateId = "power:hibernate";
     private const string ShutDownId = "power:shutdown";
+    private const string WebSearchId = "web:search";
 
     private readonly HWND _hwnd;
     private readonly Dictionary<string, ResultItem> _items = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<AppEntry> _entries = [];
     private readonly ResultItem _startupCommand;
+    private readonly Dictionary<string, (ResultItem Row, SettingEntry Entry)> _settingRows = new(StringComparer.OrdinalIgnoreCase);
+    private SettingsSearch? _settings;
+    private readonly Dictionary<string, FontFamily> _glyphFonts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<SettingIcon, Task<byte[]?>> _glyphMasks = [];
+    private readonly Dictionary<SettingIcon, ImageSource> _glyphImages = [];
+    private readonly Windows.UI.ViewManagement.UISettings _uiSettings = new();
+    private HashSet<string> _appNames = new(StringComparer.CurrentCultureIgnoreCase);
     private readonly RunningApps _runningApps;
     private RunningSnapshot _running = RunningSnapshot.None;
     private CancellationTokenSource? _fileSearch;
@@ -58,6 +79,8 @@ public sealed partial class MainWindow : Window
     private ContentDialog? _dialog;
     private bool _canSleep;
     private bool _canHibernate;
+    private readonly DispatcherQueueTimer _ctrlTimer;
+    private bool _ctrlHeld;
 
     public MainWindow()
     {
@@ -78,6 +101,20 @@ public sealed partial class MainWindow : Window
         Native.HideFromTaskbar(_hwnd);
         Native.RoundCorners(_hwnd);
         Native.DisableTransitions(_hwnd);
+
+        _ctrlTimer = DispatcherQueue.CreateTimer();
+        _ctrlTimer.Interval = CtrlHold;
+        _ctrlTimer.IsRepeating = false;
+        _ctrlTimer.Tick += (_, _) =>
+        {
+            _ctrlHeld = true;
+            UpdateCtrlAction();
+        };
+        Root.PreviewKeyDown += Root_PreviewKeyDown;
+        Root.PreviewKeyUp += Root_PreviewKeyUp;
+        Root.PointerMoved += Root_PointerMoved;
+        Root.PointerPressed += (_, _) => Results.IsHitTestVisible = true;
+        Root.PointerWheelChanged += Root_PointerWheelChanged;
 
         AppWindow.Closing += (_, e) =>
         {
@@ -120,6 +157,9 @@ public sealed partial class MainWindow : Window
             if (_open) UpdateRunning();
         }));
         _ = LoadAccount();
+        Root.ActualThemeChanged += (_, _) => RetintGlyphs();
+        // Raised (off this thread) when the theme or a contrast theme changes; in a desktop app, it's the event that can be.
+        _uiSettings.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(RetintGlyphs);
         // Menus get desktop acrylic of their own, as Start's do; in-window acrylic would have only this
         // window's transparent background to blur. A backdrop needs the menu in its own popup window.
         foreach (var flyout in Menus) flyout.SystemBackdrop = new AcrylicBackdrop();
@@ -189,6 +229,7 @@ public sealed partial class MainWindow : Window
         if (_rendered && !marksChanged) Native.Cloak(_hwnd, false);
         else UncloakOnceRendered();
         App.RefreshAppsIfStale();
+        App.RefreshSettingsIfStale();
         App.Files?.RefreshIfStale();
 
         int Px(int dips) => (int)Math.Round(dips * scale);
@@ -213,6 +254,7 @@ public sealed partial class MainWindow : Window
     {
         if (!_open) return;
         _open = false;
+        EndCtrlHold();
         Native.Cloak(_hwnd, true);
         foreach (var flyout in Menus) flyout.Hide();
         Query.CloseMenu();
@@ -297,6 +339,7 @@ public sealed partial class MainWindow : Window
             }
         }
         _entries.AddRange(commands);
+        _appNames = new HashSet<string>(apps.Select(a => a.Name), StringComparer.CurrentCultureIgnoreCase);
         foreach (var gone in _items.Keys.Where(id => !keep.Contains(id)).ToList()) _items.Remove(gone);
         _runningApps.SetApps(new AppWindowMatcher(_entries));
 
@@ -306,6 +349,107 @@ public sealed partial class MainWindow : Window
         var order = Ranking.Rank("", _entries, App.Usage, DateTime.Now);
         var position = order.Select((e, i) => (e.Id, i)).ToDictionary(p => p.Id, p => p.i, StringComparer.OrdinalIgnoreCase);
         foreach (var item in added.OrderBy(i => position.GetValueOrDefault(i.Id, int.MaxValue))) AppIcons.Fill(item);
+    }
+
+    /// <summary>
+    /// Takes a fresh read of Settings and Control Panel, keeping the rows (and icons) of what's already known. Settings'
+    /// pages and settings show their glyphs, as Start does (the gear where Windows has none); Control Panel's items
+    /// and tasks, their icons.
+    /// </summary>
+    public void SetSettings(IReadOnlyList<SettingEntry> entries)
+    {
+        var rows = new Dictionary<string, (ResultItem Row, SettingEntry Entry)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            if (rows.ContainsKey(entry.Id)) continue;
+            if (!_settingRows.TryGetValue(entry.Id, out var known) || known.Entry.Name != entry.Name || known.Entry.Detail != entry.Detail
+                || known.Entry.Icon != entry.Icon)
+            {
+                var installed = entry.Icon is { } icon && !IsInFontFile(icon) ? icon : null;
+                // Settings' pages and settings say where they are under their names, as files do; Control Panel's
+                // items say what they are on the right, as apps do.
+                var inSettings = entry.Kind != SettingKind.ControlPanel;
+                var row = new ResultItem(new AppEntry(entry.Id, entry.Name, EntryKind.Setting), installed?.Glyph ?? SettingsGlyph,
+                    inSettings ? "" : entry.Detail, installed is null ? null : GlyphFont(installed.Font))
+                {
+                    // "Display in Settings"; a page at Settings' top is just "Settings".
+                    Location = !inSettings ? null
+                        : new FileLocation(entry.Detail.Length > 0 ? $"Settings\\{entry.Detail}" : "Settings"),
+                };
+                if (entry.Kind == SettingKind.ControlPanel) AppIcons.FillCached(row);
+                else if (entry.Icon is { } drawn && IsInFontFile(drawn)) FillGlyph(row, drawn);
+                known = (row, entry);
+            }
+            rows[entry.Id] = (known.Row, entry);
+        }
+        _settingRows.Clear();
+        foreach (var (id, row) in rows) _settingRows[id] = row;
+        _settings = new SettingsSearch(entries);
+        Refresh();
+    }
+
+    /// <summary>An installed icon font, by name, made once.</summary>
+    private FontFamily GlyphFont(string font)
+    {
+        if (!_glyphFonts.TryGetValue(font, out var family)) _glyphFonts[font] = family = new FontFamily(font);
+        return family;
+    }
+
+    /// <summary>Whether the glyph is in a font file that isn't installed ("path#family"), which XAML can't draw.</summary>
+    private static bool IsInFontFile(SettingIcon icon) => icon.Font.Contains('#');
+
+    /// <summary>Shows a glyph from a font file, drawn by <see cref="GlyphIcons"/>; the gear shows until it's drawn, or if it can't be.</summary>
+    private async void FillGlyph(ResultItem row, SettingIcon icon)
+    {
+        if (!_glyphMasks.TryGetValue(icon, out var drawing)) _glyphMasks[icon] = drawing = GlyphIcons.Render(icon.Font, icon.Glyph);
+        try
+        {
+            await drawing;
+            if (GlyphImage(icon) is { } image) row.Icon = image;
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+        }
+    }
+
+    /// <summary>A drawn glyph in the text colour, one image for every row that shows it; null until it's drawn.</summary>
+    private ImageSource? GlyphImage(SettingIcon icon)
+    {
+        if (_glyphImages.TryGetValue(icon, out var image)) return image;
+        if (!_glyphMasks.TryGetValue(icon, out var drawing) || !drawing.IsCompletedSuccessfully || drawing.Result is not { } mask) return null;
+        return _glyphImages[icon] = AppIcons.ToBitmap(GlyphIcons.Tint(mask, GlyphColor()));
+    }
+
+    /// <summary>
+    /// The colour drawn glyphs are in, as the rows' text and other glyphs are (TextFillColorPrimary), or a contrast
+    /// theme's text colour.
+    /// </summary>
+    private Windows.UI.Color GlyphColor() =>
+        Native.IsHighContrast ? _uiSettings.UIElementColor(Windows.UI.ViewManagement.UIElementType.WindowText)
+        : Root.ActualTheme == ElementTheme.Dark ? Colors.White
+        : Windows.UI.Color.FromArgb(0xE4, 0, 0, 0);
+
+    /// <summary>Draws the glyphs again in the new text colour, after the theme or contrast setting changes.</summary>
+    private void RetintGlyphs()
+    {
+        _glyphImages.Clear();
+        foreach (var (row, entry) in _settingRows.Values)
+            if (entry.Icon is { } icon && IsInFontFile(icon) && GlyphImage(icon) is { } image) row.Icon = image;
+    }
+
+    /// <summary>
+    /// Settings' pages and settings and Control Panel's items that match, scored on the apps' scale. A Control Panel
+    /// item that's also in Start (Windows Tools) shows once, as the app.
+    /// </summary>
+    private IEnumerable<(ResultItem Row, double Score)> SearchSettings(string query)
+    {
+        if (_settings is null || query.Trim().Length < SettingsQueryMinLength) return [];
+        var now = DateTime.Now;
+        return _settings.Search(query, MaxSettings, id => App.Usage.Bonus(id, now))
+            .Where(h => !(h.Entry.Kind == SettingKind.ControlPanel && _appNames.Contains(h.Entry.Name)))
+            .Where(h => _settingRows.ContainsKey(h.Entry.Id))
+            .Select(h => (_settingRows[h.Entry.Id].Row, h.Score));
     }
 
     /// <summary>Marks the apps with windows open, from the latest look. True if any mark changed.</summary>
@@ -319,7 +463,7 @@ public sealed partial class MainWindow : Window
             item.IsRunning = running;
             changed = true;
         }
-        if (changed) UpdateFooter();
+        if (changed) UpdateCtrlAction();
         return changed;
     }
 
@@ -355,8 +499,8 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Shows what matches the search. Apps and commands are ranked here at once; files are searched off this thread
-    /// and ranked among them by the same scores. A newer keystroke cancels a search still running.
+    /// Shows what matches the search. Apps, commands and Settings are ranked here at once; files are searched off
+    /// this thread and ranked among them by the same scores. A newer keystroke cancels a search still running.
     /// </summary>
     private async void Refresh()
     {
@@ -370,8 +514,12 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var apps = Ranking.Score(query, available, App.Usage, DateTime.Now).Select(m => (Row: _items[m.Entry.Id], m.Score)).ToList();
-        if (App.Files is not { } files || query.Trim().Length < FileQueryMinLength)
+        // Apps and commands, then Settings: sorting is stable, so an app keeps its place above a setting that scores the same.
+        var apps = Ranking.Score(query, available, App.Usage, DateTime.Now).Select(m => (Row: _items[m.Entry.Id], m.Score))
+            .Concat(SearchSettings(query))
+            .OrderByDescending(m => m.Score)
+            .ToList();
+        if (App.Files is not { } files)
         {
             Show(apps.Select(m => m.Row).ToList(), query);
             return;
@@ -382,16 +530,19 @@ public sealed partial class MainWindow : Window
         var search = SearchWithIcons(files, query, cancel.Token);
         try
         {
+            var shownEarly = false;
             if (await Task.WhenAny(search, Task.Delay(FileWait)) != search)
             {
                 if (cancel.IsCancellationRequested) return;
                 Show(apps.Select(m => m.Row).ToList(), query);
+                shownEarly = true;
             }
             var hits = await search;
             if (cancel.IsCancellationRequested) return;
             var rows = hits.Select(h => (Row: FileRow(files, h), h.Score));
-            // Sorting is stable: an app and a file that score the same keep the app first.
-            Show(apps.Concat(rows).OrderByDescending(m => m.Score).Select(m => m.Row).ToList(), query);
+            // Sorting is stable: an app and a file that score the same keep the app first. Files that come in
+            // after the list was drawn don't take the selection from a row you'd moved it to.
+            Show(apps.Concat(rows).OrderByDescending(m => m.Score).Select(m => m.Row).ToList(), query, keepSelection: shownEarly);
         }
         catch (OperationCanceledException)
         {
@@ -412,13 +563,71 @@ public sealed partial class MainWindow : Window
         return hits;
     }
 
-    private void Show(List<ResultItem> rows, string query)
+    /// <summary>
+    /// Shows the rows, the first selected; with <paramref name="keepSelection"/>, a row you'd moved the selection to
+    /// stays selected (if it's still there). With nothing found, a web search for what was typed is offered instead
+    /// of a dead end.
+    /// </summary>
+    private void Show(List<ResultItem> rows, string query, bool keepSelection = false)
     {
+        var selected = keepSelection && Results.SelectedIndex > 0 ? Results.SelectedItem as ResultItem : null;
+        if (rows.Count == 0 && HasApps && WebSearchRow(query) is { } web) rows = [web];
         Results.ItemsSource = rows;
-        if (rows.Count > 0) Results.SelectedIndex = 0;
+        if (rows.Count > 0) Results.SelectedIndex = selected is not null && rows.IndexOf(selected) is >= 0 and var at ? at : 0;
         NoResults.Visibility = rows.Count == 0 && query.Trim().Length > 0 && HasApps ? Visibility.Visible : Visibility.Collapsed;
         UpdateFooter();
+        UpdateCtrlAction();
+        IgnorePointerUntilItMoves();
     }
+
+    /// <summary>
+    /// New rows under a pointer that's resting there (on the launcher's opening, or as you type) would light up as
+    /// though pointed at, a second highlight beside the selection. As in Raycast and Spotlight, the rows take no
+    /// notice of the pointer until it moves; a turn of the wheel still scrolls them, and a click wakes them.
+    /// </summary>
+    private void IgnorePointerUntilItMoves() => Results.IsHitTestVisible = false;
+
+    /// <summary>Where the pointer last was in the window, so a move can be told from rows changing under it.</summary>
+    private Windows.Foundation.Point? _pointerAt;
+
+    private void Root_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        var at = e.GetCurrentPoint(Root).Position;
+        if (!Results.IsHitTestVisible && at != _pointerAt) Results.IsHitTestVisible = true;
+        _pointerAt = at;
+    }
+
+    /// <summary>While the rows ignore the pointer, its wheel reaches the window instead: it scrolls them all the same.</summary>
+    private void Root_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (Results.IsHitTestVisible) return;
+        Results.IsHitTestVisible = true;
+        if (Descendant<ScrollViewer>(Results) is not { } scroller) return;
+        // A notch of the wheel (120) scrolls 48 pixels, about a row.
+        var delta = e.GetCurrentPoint(Root).Properties.MouseWheelDelta;
+        scroller.ChangeView(null, scroller.VerticalOffset - delta * 0.4, null);
+        e.Handled = true;
+    }
+
+    private static T? Descendant<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T found) return found;
+            if (Descendant<T>(child) is { } deeper) return deeper;
+        }
+        return null;
+    }
+
+    /// <summary>"Search the web for “…”", with the site in its detail; null if web search is turned off.</summary>
+    private static ResultItem? WebSearchRow(string query)
+    {
+        if (WebSearch.Url(App.Settings.WebSearch, query) is not { } url) return null;
+        return new ResultItem(new AppEntry(WebSearchId, $"Search the web for \u201C{query.Trim()}\u201D", EntryKind.Command), "\uE774", WebSearch.Site(url));
+    }
+
+    private const string SettingsGlyph = "\uE713";
 
     /// <summary>
     /// A file's row, with the icon File Explorer shows for it. It's read before the row is made; a plain file or
@@ -429,18 +638,61 @@ public sealed partial class MainWindow : Window
         var row = new ResultItem(
             new AppEntry(hit.Path, hit.Name, hit.IsFolder ? EntryKind.Folder : EntryKind.File),
             hit.IsFolder ? "\uE8B7" : "\uE8A5",
-            files.Location(hit.Path));
+            files.Activity(hit.Path) ?? "")
+        {
+            Location = files.Location(hit.Path),
+        };
         var key = FileIconKey.For(hit.Path, hit.Attributes);
         if (FileIcons.TryGet(key) is { } icon) row.Icon = icon;
         else FileIcons.FillWhenRead(row, key);
         return row;
     }
 
-    /// <summary>The footer only has words when something needs saying: a problem with the shortcut, or the first read of Start.</summary>
+    /// <summary>The footer's notice, when something needs saying: a problem with the shortcut, or the first read of Start.</summary>
     private void UpdateFooter()
     {
         NoticeText.Text = _notice.Length > 0 ? _notice : HasApps ? "" : "Reading apps…";
         NoticeText.Visibility = NoticeText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>What Ctrl+Enter does for a row, if it does something other than Enter (see <see cref="Open"/>); else null.</summary>
+    private static string? CtrlAction(ResultItem item) => item.Entry.Kind switch
+    {
+        EntryKind.App when item.IsRunning => "New window",
+        EntryKind.File or EntryKind.Folder => OfficeRecent.IsWeb(item.Id) ? "Open folder in browser" : "Show in folder",
+        _ => null,
+    };
+
+    /// <summary>
+    /// While Ctrl is held, the end of the search field says what Ctrl+Enter does to the selected row; nothing, for a
+    /// row where it does the same as Enter. It follows the selection, and goes when Ctrl does.
+    /// </summary>
+    private void UpdateCtrlAction()
+    {
+        var action = _ctrlHeld && _open && Results.SelectedItem is ResultItem row ? CtrlAction(row) : null;
+        CtrlHintAction.Text = action ?? "";
+        CtrlHint.Visibility = action is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static bool IsCtrl(VirtualKey key) => key is VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl;
+
+    /// <summary>Ctrl going down starts the wait for a hold; any other key means it's a modifier, and ends the wait.</summary>
+    private void Root_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (!IsCtrl(e.Key)) _ctrlTimer.Stop();
+        else if (!e.KeyStatus.WasKeyDown && !_ctrlHeld) _ctrlTimer.Start();
+    }
+
+    private void Root_PreviewKeyUp(object sender, KeyRoutedEventArgs e)
+    {
+        if (IsCtrl(e.Key)) EndCtrlHold();
+    }
+
+    private void EndCtrlHold()
+    {
+        _ctrlTimer.Stop();
+        _ctrlHeld = false;
+        UpdateCtrlAction();
     }
 
     private IEnumerable<FlyoutBase> Menus =>
@@ -498,7 +750,7 @@ public sealed partial class MainWindow : Window
     private void Results_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (Results.SelectedItem is { } item) Results.ScrollIntoView(item);
-        UpdateFooter();
+        UpdateCtrlAction();
     }
 
     private void Results_ItemClick(object sender, ItemClickEventArgs e)
@@ -522,6 +774,15 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (item.Entry.Kind == EntryKind.Setting)
+        {
+            if (!_settingRows.TryGetValue(item.Id, out var setting)) return;
+            App.RecordLaunch(item.Id);
+            HideLauncher();
+            Run(() => WindowsSettings.Open(setting.Entry));
+            return;
+        }
+
         switch (item.Id)
         {
             case QuitId:
@@ -542,6 +803,14 @@ public sealed partial class MainWindow : Window
                 return;
             case HibernateId:
                 HideThen(Power.Hibernate);
+                return;
+            case WebSearchId:
+                if (WebSearch.Url(App.Settings.WebSearch, Query.Text) is not { } url) return;
+                HideThen(() =>
+                {
+                    PInvoke.AllowSetForegroundWindow(PInvoke.ASFW_ANY);
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+                });
                 return;
             case ShutDownId:
                 ConfirmShutDown();
@@ -588,7 +857,10 @@ public sealed partial class MainWindow : Window
         }
     });
 
-    private void UpdateStartupCommand() => _startupCommand.Detail = App.Settings.StartWithWindows ? "On" : "Off";
+    private void UpdateStartupCommand()
+    {
+        _startupCommand.Detail = App.Settings.StartWithWindows ? "On" : "Off";
+    }
 
     private async Task LoadAccount()
     {

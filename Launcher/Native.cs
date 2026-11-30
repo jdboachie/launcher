@@ -2,6 +2,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.Accessibility;
 using Windows.Win32.UI.HiDpi;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -14,6 +15,17 @@ namespace Launcher;
 /// </summary>
 internal static unsafe class Native
 {
+    /// <summary>Whether a contrast theme is on (Accessibility › Contrast themes).</summary>
+    public static bool IsHighContrast
+    {
+        get
+        {
+            var info = new HIGHCONTRASTW { cbSize = (uint)sizeof(HIGHCONTRASTW) };
+            return PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETHIGHCONTRAST, info.cbSize, &info, 0)
+                && (info.dwFlags & HIGHCONTRASTW_FLAGS.HCF_HIGHCONTRASTON) != 0;
+        }
+    }
+
     /// <summary>A key event to send: which key, its scan code, whether it's an extended key and whether it's going up.</summary>
     public readonly record struct KeyEvent(VIRTUAL_KEY Key, ushort Scan = 0, bool Extended = false, bool Up = false);
 

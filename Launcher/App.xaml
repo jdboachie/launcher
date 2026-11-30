@@ -14,15 +14,28 @@
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="RowHoverBrush" Color="#0A000000" />
                     <SolidColorBrush x:Key="RowSelectedBrush" Color="#14000000" />
+                    <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="FooterBrush" Color="#06000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="RowHoverBrush" Color="#0DFFFFFF" />
                     <SolidColorBrush x:Key="RowSelectedBrush" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="FooterBrush" Color="#24000000" />
+                </ResourceDictionary>
+                <!-- Contrast themes: faint fills would vanish, so rows and buttons are outlined in the theme's colours. -->
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="RowHoverBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="RowSelectedBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="FooterBrush" Color="Transparent" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
+            <!-- One face throughout, Segoe UI Variable's Display cut: the search field, the rows, captions and menus. -->
             <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Display, Segoe UI</FontFamily>
 
             <Style TargetType="TextBlock">
@@ -48,30 +61,36 @@
                                         <VisualState x:Name="PointerOver">
                                             <VisualState.Setters>
                                                 <Setter Target="Surface.Background" Value="{ThemeResource RowHoverBrush}" />
+                                                <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowHoverOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <VisualState.Setters>
                                                 <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                                <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowSelectedOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="Selected">
                                             <VisualState.Setters>
                                                 <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                                <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowSelectedOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="PointerOverSelected">
                                             <VisualState.Setters>
                                                 <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                                <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowSelectedOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="PressedSelected">
                                             <VisualState.Setters>
                                                 <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                                <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowSelectedOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
+                                <Border x:Name="Outline" CornerRadius="8" BorderThickness="2" BorderBrush="Transparent" />
                                 <ContentPresenter Content="{TemplateBinding Content}"
                                                   ContentTemplate="{TemplateBinding ContentTemplate}"
                                                   HorizontalContentAlignment="Stretch" />
@@ -102,16 +121,19 @@
                                         <VisualState x:Name="PointerOver">
                                             <VisualState.Setters>
                                                 <Setter Target="Surface.Background" Value="{ThemeResource RowHoverBrush}" />
+                                                <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowHoverOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <VisualState.Setters>
                                                 <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                                <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowSelectedOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="Disabled" />
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
+                                <Border x:Name="Outline" CornerRadius="{TemplateBinding CornerRadius}" BorderThickness="2" BorderBrush="Transparent" />
                                 <ContentPresenter Content="{TemplateBinding Content}"
                                                   Foreground="{TemplateBinding Foreground}"
                                                   HorizontalAlignment="Center"
@@ -163,6 +185,16 @@
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+
+            <!-- A row's second line, where it is: a caption, a step quieter than the name above it. -->
+            <Style x:Key="LocationTextStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource ContentControlThemeFontFamily}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="LineHeight" Value="16" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="TextWrapping" Value="NoWrap" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

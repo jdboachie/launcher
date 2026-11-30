@@ -38,10 +38,19 @@ internal sealed class FileSearch : IDisposable
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _saveTimer;
     private volatile FileIndex _index = new();
+    /// <summary>Microsoft 365 changes its list as others edit and share, which nothing reports: Home is read again this often, on opening.</summary>
+    private static readonly TimeSpan HomeMaxAge = TimeSpan.FromMinutes(5);
+
+    // Office's recent documents and Microsoft 365's (from Home), merged, and by where they are, for their rows.
     private volatile IReadOnlyList<RecentDocument> _recent = [];
+    private volatile IReadOnlyDictionary<string, RecentDocument> _recentByTarget = new Dictionary<string, RecentDocument>();
+    private volatile IReadOnlyList<CloudSite> _sites = [];
     private FileSystemWatcher? _recentWatcher;
     private int _recentQueued;
     // Only touched on the index thread.
+    private List<RecentDocument> _officeRecent = [];
+    private List<RecentDocument> _homeRecent = [];
+    private DateTime _homeReadAt = DateTime.MinValue;
     private DateTime _crawledAt = DateTime.MinValue;
     private bool _crawlQueued;
     private int _dirty;
@@ -64,14 +73,15 @@ internal sealed class FileSearch : IDisposable
         Post(QueueCrawl);
         Post(WatchRecent);
         Post(LoadRecent);
+        Post(LoadHome);
     }
 
     /// <summary>How many files and folders are indexed.</summary>
     public int Count => _index.Count;
 
     /// <summary>
-    /// Searches the index and Office's recent documents, off the UI thread; <paramref name="cancel"/> stops a search
-    /// a newer keystroke has made pointless.
+    /// Searches the index and the recent documents (Office's and Microsoft 365's), off the UI thread;
+    /// <paramref name="cancel"/> stops a search a newer keystroke has made pointless.
     /// </summary>
     public Task<List<FileHit>> Search(string query, int limit, CancellationToken cancel)
     {
@@ -94,25 +104,31 @@ internal sealed class FileSearch : IDisposable
     }
 
     /// <summary>
-    /// Where a file is, for its row: its folder within the searched folder it's in, shortened to the last two
-    /// folders ("…\Clients\Invoices") so the name keeps the room.
+    /// Where a file is, for the second line of its row (see <see cref="FileLocation"/>). A document in the cloud is in
+    /// the place Microsoft 365 names, if Home listed it, and on a SharePoint site named by its title, if Home listed
+    /// anything from that site under it.
     /// </summary>
-    public string Location(string path)
-    {
-        if (OfficeRecent.IsWeb(path)) return OfficeRecent.Location(path);
-        var folder = Path.GetDirectoryName(path) ?? "";
-        var root = _scope.RootOf(folder);
-        var relative = root is null ? folder
-            : folder.Length == root.Length ? Path.GetFileName(root)
-            : folder[(root.Length + 1)..];
-        var parts = relative.Split(Path.DirectorySeparatorChar);
-        return parts.Length <= 2 ? relative : "…" + Path.DirectorySeparatorChar + string.Join(Path.DirectorySeparatorChar, parts[^2..]);
-    }
+    public FileLocation Location(string path) =>
+        FileLocation.Of(path, Home, OneDrives, _scope.Roots, _recentByTarget.GetValueOrDefault(path)?.Where, _sites);
+
+    /// <summary>What happened to a document in the cloud lately, as Home says ("Amos edited this"); null if nothing's known.</summary>
+    public string? Activity(string path) => _recentByTarget.GetValueOrDefault(path)?.Activity;
+
+    private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    /// <summary>OneDrive's folders on this PC, as OneDrive tells Windows: work or school, and personal.</summary>
+    private static readonly string[] OneDrives = new[] { "OneDriveCommercial", "OneDriveConsumer", "OneDrive" }
+        .Select(Environment.GetEnvironmentVariable)
+        .OfType<string>()
+        .Where(p => p.Length > 0)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 
     /// <summary>Called each time the launcher opens: reads the folders again if it's been a while.</summary>
     public void RefreshIfStale() => Post(() =>
     {
         if (DateTime.UtcNow - _crawledAt > CrawlMaxAge) QueueCrawl();
+        if (DateTime.UtcNow - _homeReadAt > HomeMaxAge) LoadHome();
     });
 
     /// <summary>
@@ -455,6 +471,36 @@ internal sealed class FileSearch : IDisposable
         {
             // No Office, or its folder can't be read: no recent documents.
         }
+        _officeRecent = documents;
+        PublishRecent();
+    }
+
+    /// <summary>
+    /// Reads Microsoft 365's documents from Home (see <see cref="ExplorerHome"/>), on a shell thread; they join
+    /// Office's list on this one.
+    /// </summary>
+    private void LoadHome()
+    {
+        _homeReadAt = DateTime.UtcNow;
+        ExplorerHome.Read().ContinueWith(read =>
+        {
+            if (read.IsCompletedSuccessfully) Post(() =>
+            {
+                _homeRecent = read.Result;
+                PublishRecent();
+            });
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>Office's list and Home's, each document once, for searches and their rows; their icons are read ahead.</summary>
+    private void PublishRecent()
+    {
+        var documents = OfficeRecent.Merge(_homeRecent, _officeRecent);
+        _recentByTarget = documents.ToDictionary(d => d.Target, StringComparer.OrdinalIgnoreCase);
+        _sites = documents.Where(d => d.Site is not null)
+            .GroupBy(d => d.Site!, StringComparer.OrdinalIgnoreCase)
+            .Select(site => new CloudSite(site.Key, site.Select(d => CloudSite.TitleFrom(d.Where)).FirstOrDefault(t => t is not null)))
+            .ToList();
         _recent = documents;
         FileIcons.Prepare(documents.Select(d => FileIconKey.For(d.Target, d.Attributes)).Distinct().ToList());
     }

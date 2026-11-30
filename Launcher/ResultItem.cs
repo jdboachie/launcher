@@ -11,10 +11,11 @@ public sealed class ResultItem : INotifyPropertyChanged
     private string _detail;
     private bool _isRunning;
 
-    public ResultItem(AppEntry entry, string? glyph = null, string? detail = null)
+    public ResultItem(AppEntry entry, string? glyph = null, string? detail = null, FontFamily? glyphFont = null)
     {
         Entry = entry;
         Glyph = glyph ?? "";
+        GlyphFont = glyphFont ?? (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"];
         _detail = detail ?? (entry.Kind == EntryKind.App ? "Application" : "Command");
     }
 
@@ -27,6 +28,9 @@ public sealed class ResultItem : INotifyPropertyChanged
     public string Name => Entry.Name;
 
     public string Glyph { get; }
+
+    /// <summary>The font the glyph is in: the system's icon font, or another (Settings has one of its own).</summary>
+    public FontFamily GlyphFont { get; }
 
     /// <summary>The glyph shows where there's no icon: always for commands, and for a file until its icon is read.</summary>
     public Visibility GlyphVisibility => Glyph.Length > 0 && _icon is null ? Visibility.Visible : Visibility.Collapsed;
@@ -41,6 +45,14 @@ public sealed class ResultItem : INotifyPropertyChanged
             Changed(nameof(Detail));
         }
     }
+
+    /// <summary>
+    /// Where it is, on the line under its name: a file's folder, or a setting's page. Null for rows that say what they
+    /// are on the right instead (apps, commands).
+    /// </summary>
+    public FileLocation? Location { get; init; }
+
+    public Visibility LocationVisibility => Location is null ? Visibility.Collapsed : Visibility.Visible;
 
     public ImageSource? Icon
     {

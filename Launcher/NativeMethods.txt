@@ -68,11 +68,12 @@ WINEVENT_OUTOFCONTEXT
 WINEVENT_SKIPOWNPROCESS
 OBJECT_IDENTIFIER
 
-// System settings (the search box's caret and clicks)
+// System settings (the search box's caret and clicks; whether a contrast theme is on)
 GetCaretBlinkTime
 GetDoubleClickTime
 GetSystemMetrics
 SystemParametersInfo
+HIGHCONTRASTW
 
 // Processes
 OpenProcess
@@ -104,6 +105,18 @@ IFileSystemBindData
 STR_FILE_SYS_BIND_DATA
 WIN32_FIND_DATAW
 
+// Drawing a glyph from a font file that isn't installed (the Settings app's own icon font)
+AddFontResourceEx
+CreateCompatibleDC
+DeleteDC
+CreateDIBSection
+SelectObject
+CreateFontIndirect
+SetBkMode
+SetTextColor
+DrawText
+GdiFlush
+
 // Bitmaps (reading an icon's pixels)
 GetObject
 GetDIBits
@@ -134,6 +147,16 @@ THREAD_PRIORITY
 SHParseDisplayName
 SHOpenFolderAndSelectItems
 ILFree
+
+// Settings and Control Panel: naming settings in the user's language, and opening Control Panel's items
+SHLoadIndirectString
+SHGetIDListFromObject
+ILGetSize
+ShellExecuteEx
+SEE_MASK_INVOKEIDLIST
+
+// Microsoft 365's documents, as File Explorer's Home lists them: their properties, by name
+PSGetPropertyKeyFromName
 
 // Office's recent documents: where its shortcuts lead
 ShellLink

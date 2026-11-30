@@ -35,6 +35,15 @@ public class FileMatchTests
 
     [Fact]
     public void ExtensionCanBeTyped() => Assert.Equal(Matcher.Exact, Score("notes.txt", "Notes.txt"));
+
+    [Fact]
+    public void OneLetterFindsOnlyNamesStartingWithIt()
+    {
+        Assert.True(Score("j", "Jude CV.pdf") > Matcher.WordPrefix);
+        Assert.Equal(0, Score("j", "Node.js"));
+        Assert.Equal(0, Score("j", "Project.docx"));
+        Assert.True(Score("js", "Node.js") > 0);
+    }
 }
 
 public class FileIndexTests(ITestOutputHelper output)

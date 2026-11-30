@@ -5,7 +5,10 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Launcher;
 
-/// <summary>Desktop acrylic that's always drawn as active, so it never flashes solid as the window opens or loses focus.</summary>
+/// <summary>
+/// Desktop acrylic that's always drawn as active, so it never flashes solid as the window opens or loses focus. It
+/// goes solid where Windows says it should: in a contrast theme, or with transparency effects turned off.
+/// </summary>
 internal sealed class AcrylicBackdrop : SystemBackdrop
 {
     private DesktopAcrylicController? _controller;
@@ -18,6 +21,8 @@ internal sealed class AcrylicBackdrop : SystemBackdrop
         _content = root.Content as FrameworkElement;
         _configuration = new SystemBackdropConfiguration { IsInputActive = true, Theme = ThemeOf(_content) };
         if (_content is not null) _content.ActualThemeChanged += Content_ActualThemeChanged;
+
+        _configuration.IsHighContrast = GetDefaultSystemBackdropConfiguration(target, root).IsHighContrast;
 
         _controller = new DesktopAcrylicController { Kind = DesktopAcrylicKind.Base };
         _controller.AddSystemBackdropTarget(target);
@@ -35,8 +40,13 @@ internal sealed class AcrylicBackdrop : SystemBackdrop
         _content = null;
     }
 
+    /// <summary>
+    /// Follows a contrast theme being turned on or off (the acrylic then draws as a solid colour), but not the window
+    /// losing focus: it stays drawn as active.
+    /// </summary>
     protected override void OnDefaultSystemBackdropConfigurationChanged(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
     {
+        if (_configuration is not null) _configuration.IsHighContrast = GetDefaultSystemBackdropConfiguration(target, xamlRoot).IsHighContrast;
     }
 
     private void Content_ActualThemeChanged(FrameworkElement sender, object args)

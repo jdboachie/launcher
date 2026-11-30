@@ -6,6 +6,7 @@ public enum EntryKind
     Command,
     File,
     Folder,
+    Setting,
 }
 
 /// <summary>

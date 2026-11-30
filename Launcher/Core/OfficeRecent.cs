@@ -1,7 +1,14 @@
 namespace Launcher;
 
-/// <summary>A document or folder Office has opened lately, from its list (see <see cref="OfficeRecent"/>).</summary>
-public sealed record RecentDocument(string Name, string Target, bool IsFolder, DateTime Opened)
+/// <summary>
+/// A document or folder opened, edited or shared lately: from Office's list (see <see cref="OfficeRecent"/>), or
+/// Microsoft 365's as File Explorer's Home shows it. Home also says where it is (<paramref name="Where"/>, "Amos's
+/// OneDrive"), what happened to it (<paramref name="Activity"/>, "Amos edited this") and, for one in SharePoint, the
+/// address of its site (<paramref name="Site"/>). A document in the cloud is named by its title, without its type's
+/// extension, as Office and Start name it; its icon says what type it is.
+/// </summary>
+public sealed record RecentDocument(string Name, string Target, bool IsFolder, DateTime Opened, string? Where = null,
+    string? Activity = null, string? Site = null)
 {
     public FileAttributes Attributes => IsFolder ? FileAttributes.Directory : FileAttributes.Normal;
 }
@@ -22,8 +29,9 @@ public static class OfficeRecent
         target.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The document an internet shortcut's text leads to, named as its address names it: the last part, decoded
-    /// ("Kumasi Seating Arrangement.xlsx"). An address ending in a slash is a folder. Null if there's no web address.
+    /// The document an internet shortcut's text leads to, named as its address names it: the last part, decoded and
+    /// without its extension ("Kumasi Seating Arrangement"). An address ending in a slash is a folder. Null if there's
+    /// no web address.
     /// </summary>
     public static RecentDocument? FromInternetShortcut(string text, DateTime opened)
     {
@@ -35,23 +43,43 @@ public static class OfficeRecent
         }
         if (url is null || !IsWeb(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
         var path = uri.AbsolutePath;
+        var isFolder = path.EndsWith('/');
         var name = Uri.UnescapeDataString(path.TrimEnd('/').Split('/')[^1]);
-        return name.Length == 0 ? null : new RecentDocument(name, url, IsFolder: path.EndsWith('/'), opened);
+        if (!isFolder) name = Path.GetFileNameWithoutExtension(name);
+        return name.Length == 0 ? null : new RecentDocument(name, url, isFolder, opened);
     }
 
-    /// <summary>Where a document in the cloud is, for its row: "SharePoint" or "OneDrive", then its last two folders.</summary>
-    public static string Location(string url)
+    /// <summary>
+    /// The documents in both lists, each once: one in both is the same document at the same address (or path). The
+    /// first list's details win where it has them; it was opened when either list says it was, last.
+    /// </summary>
+    public static List<RecentDocument> Merge(IEnumerable<RecentDocument> first, IEnumerable<RecentDocument> second)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return "";
-        var host = uri.Host;
-        var service = host.EndsWith("-my.sharepoint.com", StringComparison.OrdinalIgnoreCase) ? "OneDrive"
-            : host.EndsWith(".sharepoint.com", StringComparison.OrdinalIgnoreCase) ? "SharePoint"
-            : host;
-        var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var folders = parts[..^1].Select(Uri.UnescapeDataString).ToArray();
-        var shown = folders.Length <= 2 ? string.Join('\\', folders) : "…\\" + string.Join('\\', folders[^2..]);
-        return shown.Length == 0 ? service : $"{service} · {shown}";
+        var merged = new Dictionary<string, RecentDocument>(StringComparer.OrdinalIgnoreCase);
+        foreach (var document in first.Concat(second))
+        {
+            var key = Key(document.Target);
+            merged[key] = merged.TryGetValue(key, out var known)
+                ? known with
+                {
+                    Opened = known.Opened > document.Opened ? known.Opened : document.Opened,
+                    Where = known.Where ?? document.Where,
+                    Activity = known.Activity ?? document.Activity,
+                    Site = known.Site ?? document.Site,
+                }
+                : document;
+        }
+        return [.. merged.Values];
     }
+
+    /// <summary>
+    /// What a document is known by, whichever list it's from: its address without the query that says how to show it
+    /// ("?web=1") and with its escapes read, or its path.
+    /// </summary>
+    private static string Key(string target) =>
+        IsWeb(target) && Uri.TryCreate(target, UriKind.Absolute, out var uri)
+            ? Uri.UnescapeDataString(uri.GetLeftPart(UriPartial.Path)).TrimEnd('/')
+            : target;
 
     /// <summary>The address of the folder a document in the cloud is in.</summary>
     public static string ParentUrl(string url)

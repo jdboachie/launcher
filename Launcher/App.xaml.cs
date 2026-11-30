@@ -8,11 +8,16 @@ public partial class App : Application
     private static readonly object Gate = new();
     private static readonly TimeSpan IndexMaxAge = TimeSpan.FromMinutes(1);
 
+    /// <summary>Settings and Control Panel change only with updates and installs; an hour-old read is fine.</summary>
+    private static readonly TimeSpan SettingsMaxAge = TimeSpan.FromHours(1);
+
     private static MainWindow? _window;
     private static DispatcherQueue? _queue;
     private static HotKey? _hotKey;
     private static bool _indexing;
     private static DateTime _indexedAt;
+    private static bool _readingSettings;
+    private static DateTime _settingsReadAt;
 
     internal static string DataFolder { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Launcher");
@@ -22,6 +27,8 @@ public partial class App : Application
     private static string UsagePath => Path.Combine(DataFolder, "usage.json");
 
     private static string AppListPath => Path.Combine(DataFolder, "apps.json");
+
+    private static string SettingsCatalogPath => Path.Combine(DataFolder, "windows-settings.json");
 
     internal static AppSettings Settings { get; } = SettingsFile.Load(SettingsPath);
 
@@ -54,6 +61,7 @@ public partial class App : Application
         // Last run's list first, so the launcher is useful at once; then a fresh read in the background.
         if (AppListFile.Load(AppListPath) is { Count: > 0 } known) window.SetApps(known);
         RefreshApps();
+        RefreshSettings();
 
         var hotKeyReady = false;
         if (!Shortcut.TryParse(Settings.Hotkey, out var shortcut))
@@ -81,6 +89,32 @@ public partial class App : Application
     internal static void RefreshAppsIfStale()
     {
         if (DateTime.UtcNow - _indexedAt > IndexMaxAge) RefreshApps();
+    }
+
+    /// <summary>Reads Settings and Control Panel again if the last read is over an hour old. Called each time the launcher opens.</summary>
+    internal static void RefreshSettingsIfStale()
+    {
+        if (DateTime.UtcNow - _settingsReadAt > SettingsMaxAge) RefreshSettings();
+    }
+
+    private static async void RefreshSettings()
+    {
+        if (_readingSettings) return;
+        _readingSettings = true;
+        try
+        {
+            var entries = await WindowsSettings.Load(SettingsCatalogPath);
+            _settingsReadAt = DateTime.UtcNow;
+            _window?.SetSettings(entries);
+        }
+        catch (Exception e)
+        {
+            Log(e);
+        }
+        finally
+        {
+            _readingSettings = false;
+        }
     }
 
     private static async void RefreshApps()

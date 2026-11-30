@@ -4,8 +4,9 @@ namespace Launcher;
 /// How well typed words match a file name, on <see cref="Matcher"/>'s scale so files and apps rank together.
 /// A name matches when every word appears in it; then, best first: the name (without its extension) is the query,
 /// starts with it, a word in it starts with it, every word starts a word in order ("annual rep" → "2024 Annual
-/// Report.pdf"), or it's only somewhere inside. No letters-in-order matching: across many thousands of names
-/// it finds more noise than files. Allocates nothing; it runs once per candidate name.
+/// Report.pdf"), or it's only somewhere inside. One letter typed alone matches only names that start with it. No
+/// letters-in-order matching: across many thousands of names it finds more noise than files. Allocates nothing; it
+/// runs once per candidate name.
 /// </summary>
 public static class FileMatch
 {
@@ -29,6 +30,8 @@ public static class FileMatch
             var stem = Path.GetFileNameWithoutExtension(lower);
             if (stem.SequenceEqual(q) || lower.SequenceEqual(q)) return Matcher.Exact;
             if (lower.StartsWith(q)) return Matcher.Prefix - Math.Clamp(stem.Length - q.Length, 0, 50);
+            // One letter is somewhere in most names: alone, it finds only those that start with it.
+            if (q.Length == 1) return 0;
             var word = WordStartingWith(name, lower, q, from: 1);
             if (word > 0) return Matcher.WordPrefix - Math.Min(word * 10, 50);
             return Matcher.Substring - Math.Min(lower.IndexOf(q), 50);

@@ -19,14 +19,28 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <FontIcon Glyph="&#xE721;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <local:QueryBox x:Name="Query"
                             Grid.Column="1"
                             VerticalAlignment="Center"
-                            PlaceholderText="Search apps…"
-                            AutomationProperties.Name="Search apps"
+                            PlaceholderText="Search apps, files and settings"
+                            AutomationProperties.Name="Search apps, files and settings"
                             PreviewKeyDown="Query_PreviewKeyDown" />
+            <!-- While Ctrl is held, what Ctrl+Enter does to the selected row, at the end of the field you're typing in. -->
+            <StackPanel x:Name="CtrlHint" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                <TextBlock x:Name="CtrlHintAction" Style="{StaticResource CaptionStyle}"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                <!-- The keys: Ctrl, and Enter by its symbol, as the key itself is marked. -->
+                <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center"
+                            AutomationProperties.Name="Ctrl+Enter">
+                    <TextBlock Text="Ctrl" Style="{StaticResource CaptionStyle}"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <FontIcon Glyph="&#xE751;" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                </StackPanel>
+            </StackPanel>
         </Grid>
 
         <Border Grid.Row="1" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
@@ -46,27 +60,38 @@
             </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:ResultItem">
-                    <Grid Height="44" Padding="10,0,12,0" ColumnSpacing="12">
+                    <!-- Every row is the height of one with a second line, so the list keeps one rhythm. -->
+                    <Grid Height="48" Padding="10,0,12,0" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="28" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28" />
-                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" />
+                        <FontIcon Glyph="{x:Bind Glyph}" FontFamily="{x:Bind GlyphFont}" FontSize="20" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" />
                         <Rectangle Width="6" Style="{StaticResource RunIndicatorStyle}"
                                    Fill="{ThemeResource TextFillColorTertiaryBrush}"
                                    Visibility="{x:Bind RunningVisibility, Mode=OneWay}" />
-                        <TextBlock Grid.Column="1"
-                                   Text="{x:Bind Name, Mode=OneWay}"
-                                   FontSize="14"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind Name, Mode=OneWay}"
+                                       FontSize="14"
+                                       LineHeight="20"
+                                       TextTrimming="CharacterEllipsis" />
+                            <!-- Where it is, nearest first: the folder it's in, a shade darker, then where that is. -->
+                            <local:LocationText Location="{x:Bind Location}"
+                                                Visibility="{x:Bind LocationVisibility}"
+                                                TextStyle="{StaticResource LocationTextStyle}"
+                                                FolderForeground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <!-- What it is ("Application"), or for a document in the cloud, what happened to it lately
+                             ("Amos edited this"). A caption, as Start's is: it says less than the name, so it's
+                             set smaller. It takes at most half the row's text, so the name always has the other half;
+                             past that it's cut, before the name is. -->
                         <TextBlock Grid.Column="2"
                                    Text="{x:Bind Detail, Mode=OneWay}"
-                                   FontSize="13"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Center" />
+                                   Style="{StaticResource CaptionStyle}"
+                                   MaxWidth="300"
+                                   TextTrimming="CharacterEllipsis" />
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>

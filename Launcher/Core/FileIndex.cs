@@ -190,7 +190,9 @@ public sealed class FileIndex
                 var worst = double.MinValue;
                 var full = best.Count == keep && best.TryPeek(out _, out worst);
                 if (full && FileMatch.BestPossible(tokens.Length, position) + MaxRecencyBonus <= worst) return;
-                var score = FileMatch.Score(tokens, name, lower) + Recency(data.Modified[i], nowTicks);
+                var match = FileMatch.Score(tokens, name, lower);
+                if (match <= 0) return; // In it, but not a match (one letter, not where the name starts).
+                var score = match + Recency(data.Modified[i], nowTicks);
                 if (!full) best.Enqueue(i, score);
                 else if (score > worst) best.EnqueueDequeue(i, score);
             }

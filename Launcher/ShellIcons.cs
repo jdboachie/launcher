@@ -64,21 +64,29 @@ internal static class ShellIcons
         public void GetFindData(WIN32_FIND_DATAW* pfd) => *pfd = _data;
     }
 
+    /// <summary>The icon of a shell item in hand, for one whose path the shell can't parse back (Control Panel's tasks).</summary>
+    public static IconPixels? Read(IShellItem item) => item is IShellItemImageFactory factory ? Read(factory) : null;
+
+    private static IconPixels? Read(IShellItemImageFactory factory)
+    {
+        if (factory.GetImage(new SIZE(Size, Size), SIIGBF.SIIGBF_BIGGERSIZEOK | SIIGBF.SIIGBF_ICONONLY, out var bitmap).Failed || bitmap.IsNull)
+            return null;
+        try
+        {
+            return Pixels(bitmap);
+        }
+        finally
+        {
+            PInvoke.DeleteObject(bitmap);
+        }
+    }
+
     private static IconPixels? Read(string path, IBindCtx? context)
     {
         PInvoke.SHCreateItemFromParsingName(path, context, out IShellItemImageFactory factory).ThrowOnFailure();
         try
         {
-            if (factory.GetImage(new SIZE(Size, Size), SIIGBF.SIIGBF_BIGGERSIZEOK | SIIGBF.SIIGBF_ICONONLY, out var bitmap).Failed || bitmap.IsNull)
-                return null;
-            try
-            {
-                return Pixels(bitmap);
-            }
-            finally
-            {
-                PInvoke.DeleteObject(bitmap);
-            }
+            return Read(factory);
         }
         finally
         {

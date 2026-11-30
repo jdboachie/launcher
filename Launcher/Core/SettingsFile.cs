@@ -10,6 +10,11 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; } = true;
 
     public FileSearchSettings FileSearch { get; set; } = new();
+
+    /// <summary>
+    /// The search page offered when nothing matches: its address, with %s where the words go. Empty turns it off.
+    /// </summary>
+    public string WebSearch { get; set; } = "https://www.google.com/search?q=%s";
 }
 
 public sealed class FileSearchSettings

@@ -5,8 +5,8 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace Launcher;
 
 /// <summary>
-/// Apps' icons, as Start shows them, read on shell threads and cached on disk in %LOCALAPPDATA%\Launcher\icons.
-/// Files' are in <see cref="FileIcons"/>.
+/// Apps' icons, as Start shows them, and Control Panel's, read on shell threads and cached on disk in
+/// %LOCALAPPDATA%\Launcher\icons. Files' are in <see cref="FileIcons"/>.
 /// </summary>
 internal static class AppIcons
 {
@@ -18,20 +18,36 @@ internal static class AppIcons
 
     private static string CacheFolder => Path.Combine(App.DataFolder, "icons");
 
+    /// <summary>Fills an app's icon (see <see cref="Load"/>).</summary>
+    public static void Fill(ResultItem item) => Load(item.Id, AppIndex.ShellPath(item.Id), bitmap => item.Icon = bitmap);
+
+    /// <summary>Where the icon kept under <paramref name="key"/> is cached.</summary>
+    public static string CacheFile(string key) => ShellIcons.CachePath(CacheFolder, key);
+
     /// <summary>
-    /// Fills an app's icon: from the cache on disk at once if it's there, and from the shell if it isn't or is
-    /// over a week old. Call on the UI thread; the bitmap is made there.
+    /// Fills a row's icon from the cache alone, for an item whose icon was read when it was listed: Control Panel's,
+    /// as some of them can't be found again by their path.
     /// </summary>
-    public static async void Fill(ResultItem item)
+    public static async void FillCached(ResultItem item)
+    {
+        var (cached, _) = await Task.Run(() => ShellIcons.ReadCache(CacheFile(item.Id)));
+        if (cached is not null) item.Icon = ToBitmap(cached);
+    }
+
+    /// <summary>
+    /// Reads the icon the shell shows for <paramref name="shellPath"/> and hands it to <paramref name="show"/>: from
+    /// the cache on disk (by <paramref name="key"/>) at once if it's there, and from the shell if it isn't or is over
+    /// a week old. Call on the UI thread; the bitmap is made there.
+    /// </summary>
+    private static async void Load(string key, string shellPath, Action<WriteableBitmap> show)
     {
         try
         {
-            var file = ShellIcons.CachePath(CacheFolder, item.Id);
+            var file = ShellIcons.CachePath(CacheFolder, key);
             var (cached, fresh) = await Task.Run(() => ShellIcons.ReadCache(file));
-            if (cached is not null) item.Icon = ToBitmap(cached);
+            if (cached is not null) show(ToBitmap(cached));
             if (fresh) return;
 
-            var shellPath = AppIndex.ShellPath(item.Id);
             var pixels = await ExtractOn(Workers[(uint)Interlocked.Increment(ref _next) % Workers.Length], shellPath, file);
             if (pixels is null)
             {
@@ -39,7 +55,7 @@ internal static class AppIcons
                 await Task.Delay(RetryDelay);
                 pixels = await ExtractOn(Workers[0], shellPath, file);
             }
-            if (pixels is not null && (cached is null || !cached.Bgra.AsSpan().SequenceEqual(pixels.Bgra))) item.Icon = ToBitmap(pixels);
+            if (pixels is not null && (cached is null || !cached.Bgra.AsSpan().SequenceEqual(pixels.Bgra))) show(ToBitmap(pixels));
         }
         catch (Exception e) when (e is COMException or ArgumentException or IOException or UnauthorizedAccessException)
         {

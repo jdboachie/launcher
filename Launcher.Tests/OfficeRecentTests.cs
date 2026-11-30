@@ -14,7 +14,7 @@ public class OfficeRecentTests
     {
         var document = OfficeRecent.FromInternetShortcut("[InternetShortcut]\r\nURL=" + Kumasi + "\r\n", Now);
         Assert.NotNull(document);
-        Assert.Equal("Kumasi Seating Arrangement.xlsx", document.Name);
+        Assert.Equal("Kumasi Seating Arrangement", document.Name);
         Assert.Equal(Kumasi, document.Target);
         Assert.False(document.IsFolder);
     }
@@ -39,11 +39,23 @@ public class OfficeRecentTests
     public void ACloudDocumentShowsItsTypeIcon() =>
         Assert.Equal(".xlsx", FileIconKey.For(Kumasi, FileAttributes.Normal));
 
-    [Theory]
-    [InlineData(Kumasi, @"SharePoint · …\Records\Kumasi")]
-    [InlineData("https://contoso-my.sharepoint.com/personal/jo/Documents/Plan.docx", @"OneDrive · …\jo\Documents")]
-    [InlineData("https://contoso.sharepoint.com/Shared%20Documents/Plan.docx", "SharePoint · Shared Documents")]
-    public void ItsPlaceSaysWhichServiceAndFolder(string url, string location) => Assert.Equal(location, OfficeRecent.Location(url));
+    [Fact]
+    public void ADocumentInBothListsIsListedOnceWithWhatEachKnows()
+    {
+        var home = new RecentDocument("Kumasi.xlsx", "https://contoso.sharepoint.com/sites/a/Shared%20Documents/Kumasi.xlsx",
+            false, Now.AddDays(-3), "SharePoint", "Amos edited this");
+        var office = new RecentDocument("Kumasi.xlsx", "https://contoso.sharepoint.com/sites/a/Shared Documents/Kumasi.xlsx?web=1",
+            false, Now);
+        var other = new RecentDocument("Plan.docx", "https://contoso.sharepoint.com/sites/a/Shared%20Documents/Plan.docx", false, Now);
+
+        var merged = OfficeRecent.Merge([home, home], [office, other]);
+
+        Assert.Equal(2, merged.Count);
+        var kumasi = Assert.Single(merged, d => d.Name == "Kumasi.xlsx");
+        Assert.Equal(home.Target, kumasi.Target);
+        Assert.Equal("Amos edited this", kumasi.Activity);
+        Assert.Equal(Now, kumasi.Opened);
+    }
 
     [Fact]
     public void ItsFolderIsTheAddressUpToTheLastSlash()

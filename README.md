@@ -13,29 +13,63 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 - Type to filter. Matching ranks exact, then prefix, then a word's prefix ("code"), every typed word
   ("studio code"), initials ("vsc", "ps" for PowerShell), substring, then letters in order ("ntpd").
   Apps you open often and recently rise; with nothing typed, they're listed first, then everything A–Z.
-- **↑/↓** (or Ctrl+N/P, Ctrl+J/K) move, PgUp/PgDn jump, **Enter** opens, Esc clears and then hides.
+- **↑/↓** (or Ctrl+N/P, Ctrl+J/K) move, PgUp/PgDn jump, **Enter** opens, Esc clears and then hides. Hold
+  **Ctrl** and the end of the search field says what Ctrl+Enter does to the selected row ("Show in folder" for a
+  file, "New window" for a running app), as Spotlight does with ⌘. It shows once Ctrl has been held on its own for a quarter of a second, so
+  a quick Ctrl+Enter or Ctrl+V never flashes it.
+  Rows that appear under a resting mouse pointer don't light up as though pointed at; they take notice of the
+  pointer once it moves (the wheel still scrolls them), as in Raycast and Spotlight.
 - Apps with windows open are marked like on the taskbar, with a short grey line under the icon. **Enter** switches to a running app (to its last-used window, restored if
   minimized, on whichever virtual desktop); **Ctrl+Enter** starts a new one instead.
 - The footer is Start's: your account picture (a menu headed by your name, email and organisation, then Account
   settings, Lock, Sign out), a ··· menu for the launcher (Launcher settings, Quit Launcher) and power (Sleep,
   Hibernate, Shut down, Restart; Sleep and Hibernate only while the PC supports them, checked each time it opens).
-  It only shows text when something needs saying, such as the shortcut being taken.
+  Between them, a notice when something needs saying, such as the shortcut being taken.
 - Built-in commands, found by typing: **Quit Launcher**, **Open Launcher Settings**,
   **Start Launcher with Windows** (On/Off), and power: **Lock**, **Sleep**, **Hibernate** (each only where
   available) and **Shut Down**, which asks first (Enter twice to shut down, Esc to back out).
-- **Files and folders** by name, from two letters typed, mixed with the apps by how well each name matches: a
-  file that matches better ranks above an app, and an app wins a tie.
+- **Files and folders** by name, from the first letter typed, mixed with the apps by how well each name matches: a
+  file that matches better ranks above an app, and an app wins a tie. One letter alone finds only names that start
+  with it, since it's somewhere in most names.
   **Enter** opens one; **Ctrl+Enter** opens the folder it's in with it selected. Searched: your user folder,
   minus hidden folders, dot folders (`.git`) and folders named in `SkipFolders` (AppData, `node_modules`, build
   output). Files you open often rank higher, as apps do; files changed lately, a little. Each shows the icon
   File Explorer does: its type's, or its own for programs, shortcuts and customised folders like Downloads.
   Files OneDrive keeps online only are never read for an icon, since that would download them; they show
   their type's.
+  Under its name, each says where it is, which tells three folders called `docs` apart. It reads nearest first:
+  the folder it's in, a shade darker, then where that is ("autoclock in Code\at"). Paths start from your own
+  folder; OneDrive and SharePoint sites are named ("Checklists in Quality"). A path too long for the row gives up
+  its middle folders first, keeping where it starts and the part next to the folder ("Records in Facilities
+  Global\…\Space Management"). Every row is the same height, with a second line or without.
 - **Office's recent documents**, the ones in File › Open › Recent in Word, Excel and PowerPoint, including those
   only in SharePoint or OneDrive, which no folder on this PC has (Office keeps a shortcut to each in
   `%APPDATA%\Microsoft\Office\Recent`; a document turns up as soon as Office opens it). **Enter** opens one in its
   Office desktop app (an Office URI, `ms-excel:ofe|u|…`), or the browser for other types; **Ctrl+Enter** opens its
   SharePoint folder in the browser.
+- **Microsoft 365's documents**, the ones Start's Recommended and File Explorer's Home list: those you opened, and
+  those others edited or shared with you, in OneDrive, SharePoint or Loop, whether or not Office on this PC has
+  opened them. They're read from Home, a shell folder, whose items carry their web address
+  (`System.Home.WebUrl`), so they open as Office's recent documents do and a document in both lists shows once.
+  Each is named by its title, without its type's extension, as Start and Office name it ("Kumasi Seating
+  Arrangement"; its icon says it's a workbook). Under its name, it says where it is: in someone's OneDrive as
+  Microsoft 365 names it ("Amos Kojo Dadzie's OneDrive"), on a SharePoint site by the site's title where Home gives
+  it ("Facilities Global"; every site's default library, "Shared Documents", is left out), and in Loop as "Loop".
+  On the right, as a caption, what happened to it ("Amos Kojo Dadzie edited this"). Home's files on this PC are
+  left to the index. It's read at start and again on opening, at most every five minutes.
+- **Settings and Control Panel**, as Start finds them, from two letters typed and mixed in by how well they match:
+  - Settings' pages ("Display", "Bluetooth & devices"), also found by other words ("brightness", "wifi").
+  - The settings on them, from three letters: the thousand or so Settings' own search knows ("Night light", "Turn on
+    dark mode for apps"), named in your language. Each opens its page.
+  - Control Panel's items and tasks ("Device Manager", "Edit the system environment variables"), with their icons.
+
+  Settings' pages and settings show their icons as Start does, from Windows' own data. A page shows the icon its
+  settings share, since Windows gives every setting on a page the page's icon. Some of these icons are in a font
+  of the Settings app's own (`SettingsIcons.ttf`), which XAML won't load from where Windows keeps it. Those are
+  drawn by GDI, which loads the font for the launcher alone, and are tinted in the text colour. Under its name, a
+  page or setting says where in Settings it is (Night light: "Display in Settings\System"), as a file says its folder; Control Panel's items say
+  "Control Panel" on the right, as apps say "Application".
+- When nothing matches, **a web search** for what you typed (Google by default; see `WebSearch` below).
 - Single instance: starting it again shows the running one.
 
 ## Why it's fast
@@ -64,6 +98,14 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   (`ReadDirectoryChangesW`, through `FileSystemWatcher`): each folder in a searched folder is watched separately,
   so busy folders that are left out (AppData) never flood it, and if Windows reports that changes were lost,
   the folders are read again.
+- Settings search is in memory too, and takes about a millisecond. Settings' pages are listed in `SettingsPages`
+  by their `ms-settings:` addresses, the documented way to open one. The settings on them come from the data
+  Settings' own search reads (`%WINDIR%\ImmersiveControlPanel\Settings\AllSystemSettings_{…}.xml`), whose names
+  and keywords are resource references. Windows takes several seconds to read those in your language
+  (`SHLoadIndirectString`), so they're kept on disk (`windows-settings.json`). They're read again only when
+  Windows updates the file or your language changes. The file isn't documented: if it changes or goes, the pages
+  remain. Control Panel is read from the shell (All Control Panel Items, All Tasks), which lists only what applies to
+  this PC. Each item is opened by its ID list from that read, since the shell can't parse its tasks' paths back.
 - Which apps are running is kept up to date in the background, from window events (`SetWinEventHook`), so
   opening never waits on it.
 
@@ -92,9 +134,13 @@ Start Launcher with Windows command).
     "Enabled": true,
     "Folders": [ "%USERPROFILE%" ],
     "SkipFolders": [ "AppData", "node_modules", "bin", "obj", "packages", "__pycache__", "venv", "target", "dist", "build" ]
-  }
+  },
+  "WebSearch": "https://www.google.com/search?q=%s"
 }
 ```
+
+`WebSearch` is the search page offered when nothing matches: its address, with `%s` where the words go
+(`https://duckduckgo.com/?q=%s`, `https://www.bing.com/search?q=%s`). Leave it empty to turn it off.
 
 `Hotkey` is `Win` for the Windows key on its own, or modifiers (Alt, Ctrl, Shift, Win) and a key (A–Z, 0–9,
 F1–F24, Space, Enter, Tab, `` ` ``), such as `Alt+Space`. Quit and start it again after changing it. If the
@@ -110,10 +156,9 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | File | What it does |
 |---|---|
 | `Program.cs` | Entry point; single instance; `--background` starts hidden |
-| `App.xaml(.cs)` | Styles and theme brushes; starts the shortcut, the index and the window; crash log in `%LOCALAPPDATA%\Launcher` |
+| `App.xaml(.cs)` | Styles and theme brushes (outlines in a contrast theme; Segoe UI Variable Display throughout); starts the shortcut, the indexes and the window; crash log in `%LOCALAPPDATA%\Launcher` |
 | `MainWindow.xaml(.cs)` | The window: borderless acrylic, show/hide/placement, search, results, keys, commands |
-| `ResultItem.cs` | A row: name, icon or glyph, and its label on the right |
-| `AppIndex.cs` | Reads Start's apps from `shell:AppsFolder` (with the program each shortcut starts) and opens them |
+| `ResultItem.cs` | A row: name, icon or glyph, where it is (under the name) or what it is (on the right) || `AppIndex.cs` | Reads Start's apps from `shell:AppsFolder` (with the program each shortcut starts) and opens them |
 | `Account.cs` | Your name, email and picture (`Windows.System.User`), and organisation (the PC's Entra join, `NetGetAadJoinInformation`) |
 | `AccountHeader.cs` | The top of the account menu: a disabled menu item templated (in `App.xaml`) as picture, name, email, organisation |
 | `Power.cs` | Lock, sign out, sleep, hibernate, shut down and restart |
@@ -121,8 +166,12 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `RunningApps.cs` | Tracks which apps have windows open, as the taskbar does, and switches to them |
 | `VirtualDesktops.cs` | Windows' `IVirtualDesktopManager`: brings the launcher to your desktop, finds windows on others |
 | `FileSearch.cs` | File search: the crawl, the change watchers, the cache, opening and revealing files |
+| `ExplorerHome.cs` | Microsoft 365's documents, read from File Explorer's Home, with where each is and what happened to it |
+| `LocationText.cs` | A row's second line, nearest folder first; a long path gives up its middle before its end |
+| `WindowsSettings.cs` | Settings and Control Panel: reads Settings' search data in your language and Control Panel from the shell, and opens them |
 | `ShellIcons.cs` | Reads icons from the shell (from a path, or a file kind's without a file) and caches them on disk |
-| `AppIcons.cs` | Apps' icons, as Start shows them |
+| `GlyphIcons.cs` | Draws glyphs from an icon font that isn't installed (the Settings app's own) for the rows to show |
+| `AppIcons.cs` | Apps' icons, as Start shows them, and Control Panel's |
 | `FileIcons.cs` | Files' icons, prepared from the index ahead of searches |
 | `HotKey.cs` | The global shortcut, on its own thread: `RegisterHotKey`, or a keyboard hook for the Windows key on its own |
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
@@ -130,4 +179,4 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), Office's recent documents (`OfficeRecent`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
