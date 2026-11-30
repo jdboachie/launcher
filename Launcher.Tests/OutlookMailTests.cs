@@ -173,15 +173,22 @@ public class OutlookMailTests
         Assert.Equal(200, OutlookMail.Preview(string.Join(' ', Enumerable.Repeat("word", 100))).Length);
 
     [Theory]
+    [InlineData("2026-11-30T13:29:40", "Now")]
+    // A little ahead, as another clock may be.
+    [InlineData("2026-11-30T13:31:00", "Now")]
+    [InlineData("2026-11-30T13:29:00", "1 minute ago")]
+    [InlineData("2026-11-30T13:18:00", "12 minutes ago")]
     [InlineData("2026-11-30T09:07:00", "09:07")]
     [InlineData("2026-11-29T21:00:00", "Yesterday")]
-    [InlineData("2026-11-25T10:00:00", "Wed")]
-    [InlineData("2026-11-12T10:00:00", "12 Nov")]
-    [InlineData("2025-11-12T10:00:00", "12/11/2025")]
-    public void WhenItCameIsSaidAsOutlookSaysIt(string received, string said) =>
+    [InlineData("2026-11-25T10:00:00", "Wednesday")]
+    [InlineData("2026-11-12T10:00:00", "12 November")]
+    [InlineData("2025-11-12T10:00:00", "12 November 2025")]
+    public void WhenItCameIsSaidAsYoudSayIt(string received, string said) =>
         Assert.Equal(said, OutlookMail.When(DateTime.Parse(received, CultureInfo.InvariantCulture), Now, CultureInfo.GetCultureInfo("en-GB")));
 
-    [Fact]
-    public void WhereTheMonthGoesFirstItsWrittenFirst() =>
-        Assert.Equal("Nov 12", OutlookMail.When(new DateTime(2026, 11, 12), Now, CultureInfo.GetCultureInfo("en-US")));
+    [Theory]
+    [InlineData("2026-11-12T10:00:00", "November 12")]
+    [InlineData("2025-11-12T10:00:00", "November 12, 2025")]
+    public void DatesAreWrittenAsThePCWritesThem(string received, string said) =>
+        Assert.Equal(said, OutlookMail.When(DateTime.Parse(received, CultureInfo.InvariantCulture), Now, CultureInfo.GetCultureInfo("en-US")));
 }
