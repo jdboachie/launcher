@@ -16,7 +16,7 @@ public sealed record MailHit(string Subject, string From, DateTime Received, str
 /// nothing asked of Outlook until an email is opened. Its items are at mapi16:// addresses, which end in the email's
 /// ID, written one byte to a character (see <see cref="EntryIdOf"/>). New Outlook gives the index nothing.
 /// </summary>
-public static class OutlookMail
+public static partial class OutlookMail
 {
     /// <summary>Mail is searched from this many characters typed: fewer start a word in nearly every email.</summary>
     public const int MinQueryLength = 3;
@@ -178,17 +178,26 @@ public static class OutlookMail
     private const int PreviewLength = 200;
 
     /// <summary>
-    /// When an email came, as Outlook's list says it: the time today ("12:32"), "Yesterday", the day this week
-    /// ("Mon"), the day this year ("12 Nov", or "Nov 12" where the month goes first), or the date before that.
+    /// When an email came, as you'd say it, saying no more than tells it apart: "Now", "12 minutes ago", the time
+    /// today ("09:07"), "Yesterday", the day this week ("Wednesday"), the day this year ("12 November"), or the day
+    /// before that ("12 November 2025"). Times and dates are written as this PC writes them (<paramref name="culture"/>).
     /// </summary>
     public static string When(DateTime received, DateTime now, CultureInfo culture)
     {
+        var minutes = (int)(now - received).TotalMinutes;
+        if (minutes < 1) return "Now";
+        if (minutes < 60) return minutes == 1 ? "1 minute ago" : $"{minutes} minutes ago";
         var days = (now.Date - received.Date).TotalDays;
-        if (days <= 0) return received.ToString("t", culture);
+        if (days == 0) return received.ToString("t", culture);
         if (days == 1) return "Yesterday";
-        if (days < 7) return received.ToString("ddd", culture);
-        if (received.Year == now.Year)
-            return received.ToString(culture.DateTimeFormat.MonthDayPattern.TrimStart().StartsWith('M') ? "MMM d" : "d MMM", culture);
-        return received.ToString("d", culture);
+        if (days < 7) return received.ToString("dddd", culture);
+        var format = culture.DateTimeFormat;
+        if (received.Year == now.Year) return received.ToString(format.MonthDayPattern, culture);
+        // The PC's long date, without the day of the week: "12 November 2025", "November 12, 2025".
+        return received.ToString(Weekday().Replace(format.LongDatePattern, "").Trim(), culture);
     }
+
+    /// <summary>The day of the week in a date pattern, with what separates it from the rest ("dddd, ").</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"d{4}[,\s]*|[,\s]*d{4}")]
+    private static partial System.Text.RegularExpressions.Regex Weekday();
 }

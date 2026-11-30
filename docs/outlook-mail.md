@@ -187,15 +187,20 @@ together.
 The preview is the index's summary on one line: line breaks, tabs and runs of spaces, which lay out an email, become
 one space each, and it's cut at 200 characters, more than the line holds at its widest.
 
-The date reads as Outlook's message list does (`OutlookMail.When`):
+The date is said as you'd say it, in words, with no more detail than tells one email from another
+(`OutlookMail.When`). Times and dates are written in the PC's own format (its culture), and the time is the PC's.
 
 | Arrived | Shown |
 |---|---|
-| Today | The time, in your format (`12:32`, `12:32 pm`) |
+| Under a minute ago (or a little ahead of the PC's clock) | `Now` |
+| Under an hour ago | `1 minute ago`, `12 minutes ago` |
+| Earlier today | The time: `09:07`, `9:07 AM` |
 | Yesterday | `Yesterday` |
-| Earlier in the last week | The day, `Mon` |
-| Earlier this year | `12 Nov`, or `Nov 12` where the culture puts the month first |
-| Before this year | The short date, `12/11/2025` |
+| Earlier in the last week | The day: `Wednesday` |
+| Earlier this year | The day and month: `12 November`, `November 12` |
+| Before this year | The PC's long date without the day of the week: `12 November 2025`, `November 12, 2025` |
+
+The words ("Now", "Yesterday", "minutes ago") are in English, as the rest of the launcher is.
 
 ## Opening an email
 
@@ -334,14 +339,14 @@ while (-not $r.EOF) { "$($r.Fields.Item(1).Value)  $($r.Fields.Item(0).Value)"; 
 
 | File | What it does |
 |---|---|
-| `Launcher/Core/OutlookMail.cs` | UI-free logic: `MailHit`; the ID from an address (`EntryIdOf`); the condition and query (`Condition`, `Sql`); ranking (`Score`); text from the index, a sender list joined and the preview on one line (`Text`, `Preview`); the date as shown (`When`) |
+| `Launcher/Core/OutlookMail.cs` | UI-free logic: `MailHit`; the ID from an address (`EntryIdOf`); the condition and query (`Condition`, `Sql`, `Columns`, `Column`); ranking (`Score`) and one row per conversation (`BestOfEachConversation`); text from the index, a sender list joined and the preview on one line (`Text`, `Preview`); the date as shown (`When`) |
 | `Launcher/MailSearch.cs` | Reads the index over OLE DB on its own thread; finds Outlook's program for its icon (`OutlookPath`); opens an email through Outlook's automation |
 | `Launcher/MainWindow.xaml.cs` | `Refresh` (mail as a third source, never above the top row once drawn), `MailRows` and `MailRow` (the rows), `Open` (Enter on an email), `MaxMail` (100) |
 | `Launcher/ResultItem.cs`, `MainWindow.xaml` | `Subtitle`: the email's second line, sender then preview |
 | `Launcher/Core/Ranking.cs` | `EntryKind.Mail` |
 | `Launcher/Core/SettingsFile.cs` | `SearchMail` |
 | `Launcher/Launcher.csproj` | `System.Data.OleDb` 10.0.0, for the OLE DB provider |
-| `Launcher.Tests/OutlookMailTests.cs` | Decoding IDs, including in nested folders, and rejecting attachments and other addresses; the condition keeping only letters and digits; the query's scope, kind and preview; ranking (newest first however long the subject, the kind of match before age, no two ages tying); joining a sender list; the preview on one line and cut; the date as shown in day-first and month-first cultures |
+| `Launcher.Tests/OutlookMailTests.cs` | Decoding IDs, including in nested folders, and rejecting attachments and other addresses; the condition keeping only letters and digits; the query's scope, kind and preview; ranking (words found across subject and sender together, the sender's address, recipients at half, words split as the index splits them, matching the start of a word, newest first however long the subject, how well it matches before age, no two ages tying, flagged as if today); one row per conversation; joining a sender list; the preview on one line and cut; the date in words, in day-first and month-first cultures |
 
 `OutlookMail` is compiled straight into the test project with the rest of `Core/`. `MailSearch` talks to Windows
 Search and Outlook, so it's tested by running it: on the PC this was written on, a one-word search found 23 emails
