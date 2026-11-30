@@ -73,10 +73,13 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   as the start of a word, as Outlook's search finds them), up to the 100 newest. It's classic Outlook's mail as
   Windows Search indexes it: Outlook keeps a copy of your mailbox on this PC and hands it to the index, so it's
   searched with no sign-in of the launcher's own (and no app registration), in tens of milliseconds, without
-  asking Outlook. Each row is laid out as in Outlook's list: Outlook's icon, the subject, under it who it's from
-  and the start of its text, and on the right when it came ("12:32", "Mon", "12 Nov"). Emails rank below apps and
-  files: those found by their subject, then by their sender, then only in their body, and within each the newest
-  first. **Enter** opens one in its own window, as double-clicking it in Outlook does: its address in the index
+  asking Outlook. Each row is laid out as Spotlight lays out an email: Outlook's icon, who it's from in bold then
+  the subject in bold grey, under them the start of its text, and on the
+  right when it came, as you'd say it ("12 minutes ago", "Yesterday",
+  "Wednesday", "12 November"). Emails rank below apps and files, by how many of the words typed are in the subject
+  or sender, in any mix ("abena bonus" is Abena's email about the bonus; a recipient counts half, the body not at
+  all), then the newest first; a flagged email ranks as if it came today, and a conversation shows once, as its best
+  match. **Enter** opens one in its own window, as double-clicking it in Outlook does: its address in the index
   ends in its ID (`mapi16://…/Inbox/곯가가…`, a byte to a character from U+AC00), which Outlook opens through its
   automation (`GetItemFromID`), starting it if need be. New Outlook gives the index nothing, so its mail isn't
   found. All of it is in [docs/outlook-mail.md](docs/outlook-mail.md); see `SearchMail` below.
@@ -184,6 +187,7 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `ExplorerHome.cs` | Microsoft 365's documents, read from File Explorer's Home, with where each is and what happened to it |
 | `MailSearch.cs` | Outlook's mail: searches Windows Search's index (OLE DB, one connection on a thread of its own) and opens an email through Outlook's automation |
 | `LocationText.cs` | A row's second line, nearest folder first; a long path gives up its middle before its end |
+| `HighlightText.cs` | Sets a TextBlock's text with the words typed highlighted in yellow, as Outlook's search does (an email's sender, subject and preview) |
 | `WindowsSettings.cs` | Settings and Control Panel: reads Settings' search data in your language and Control Panel from the shell, and opens them |
 | `ShellIcons.cs` | Reads icons from the shell (from a path, or a file kind's without a file) and caches them on disk |
 | `GlyphIcons.cs` | Draws glyphs from an icon font that isn't installed (the Settings app's own) for the rows to show |
@@ -195,4 +199,4 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |

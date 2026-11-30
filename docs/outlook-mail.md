@@ -1,8 +1,8 @@
 # Outlook mail search
 
 Type three or more letters and the launcher lists the matching emails from Outlook (up to the 100 newest), below
-the apps, files and Settings that match. Each row is laid out as in Outlook's message list: Outlook's icon, the
-subject, the sender and the start of the email's text, and when it arrived. Enter opens the email in its own Outlook
+the apps, files and Settings that match. Each row is laid out as macOS Spotlight lays out an email: Outlook's
+icon, the sender and subject, the start of the email's text, and when it arrived. Enter opens the email in its own Outlook
 window, as double-clicking it in Outlook does.
 
 It uses no sign-in of its own, no access token and no app registration. It reads the copy of your mailbox that
@@ -163,26 +163,40 @@ so it's current however old it is. So:
 
 ### What a row shows
 
-The row is laid out as in Outlook's message list:
+The row is laid out as macOS Spotlight lays out an email, with Outlook's icon in place of the sender's picture. The
+date is on the first line, as Spotlight has it, so the preview has the row's whole width:
 
 ```
-┌──────┬────────────────────────────────────────────────────────────────┬──────────┐
-│ [O]  │ Re: Quarterly planning                                         │ 12:32 pm │
-│      │ Abena Mensah · Thanks, everyone. Here's where we landed on…    │          │
-└──────┴────────────────────────────────────────────────────────────────┴──────────┘
+┌──────┬─────────────────────────────────────────────────────────────────────────────────┐
+│ [O]  │ **Abena Mensah** Re: Quarterly planning                          12 minutes ago │
+│      │ Thanks, everyone. Here's where we landed on the payout dates and the new thres… │
+└──────┴─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 | Where | What | From |
 |---|---|---|
-| Icon | Outlook's own icon, as an app's row shows its own, read from Outlook's program (`MailSearch.OutlookPath`, from Windows' `App Paths\OUTLOOK.EXE`). The mail glyph (U+E715) stands in until it's read, or if Outlook isn't found. | `FileIconKey.For(<OUTLOOK.EXE>)` |
-| Name | The subject, or "(No subject)" | `System.Subject` |
-| Under the name | Who sent it, a shade darker (as a file's folder is), then ` · ` and the start of its text in the lighter shade, cut where the row ends | `System.Message.FromName`, `System.Search.AutoSummary` |
-| Right | When it came | `System.Message.DateReceived` |
+| Icon | Outlook's own icon, as an app's row shows its own, read from Outlook's program (`MailSearch.OutlookPath`, from Windows' `App Paths\OUTLOOK.EXE`). The mail glyph (U+E715) stands in until it's read, or if Outlook isn't found | `FileIconKey.For(<OUTLOOK.EXE>)` |
+| First line | Who sent it, then the subject, both semibold (600): the sender in the primary colour, the subject in the secondary grey. The shade parts them; there's no separator | `System.Message.FromName`, `System.Subject` (or "(No subject)") |
+| Second line | The start of its text, in the row's second-line style (`LocationTextStyle`), cut where the row ends | `System.Search.AutoSummary` |
+| Right of the first line | When it came, as every row's right-hand caption, which sits on the first line | `System.Message.DateReceived` |
 
-The second line is `ResultItem.Subtitle`, a lead and a trail drawn as two runs of one text block in the row's
-second-line style (`LocationTextStyle`). If there's no sender, it's the preview alone; if there's no preview, the
-sender alone; if neither, there's no second line. A file's second line (`Location`) and an email's never appear
-together.
+These are `ResultItem.Heading` (the sender, then the subject) and `ResultItem.Preview`, both `Highlighted`. An email
+with no sender (a deleted draft has none) shows its subject alone; one with no preview has no second line. A file's
+second line (`Location`) and an email's never appear together.
+
+**The words typed are highlighted**, as Outlook's search highlights them: wherever a typed word starts a word, in
+the sender, subject and preview, the typed part gets a yellow highlighter background with near-black text ("bon"
+highlights "Bon" of "Bonus"). That's the rule the index matched by (`Highlighted.Of`), drawn with a `TextHighlighter`
+(`HighlightText`; the colours are `MatchHighlightBrush` and `MatchHighlightTextBrush`, the system's highlight colours
+in a contrast theme). Weight isn't used: semibold is already the sender's. The preview is the start of the email, so a word
+found further into the body isn't in it to mark; the index has no snippet around a match
+(`System.Search.HitHighlightedSummary` isn't one of its columns).
+
+**Why there are no pictures of people.** Spotlight shows the sender's picture; the launcher can't get one, and
+initials alone add nothing the name doesn't say. Outlook's `ExchangeUser.GetPicture` works only inside Outlook (from
+another program it fails with E_UNEXPECTED); the directory's photo (`PR_EMS_AB_THUMBNAIL_PHOTO`) isn't in the offline
+address book that cached mode reads; and Office's people cache (`%LOCALAPPDATA%\Microsoft\Office\PeopleCache`) holds
+no photos. Microsoft Graph has them, but needs an app registration.
 
 The preview is the index's summary on one line: line breaks, tabs and runs of spaces, which lay out an email, become
 one space each, and it's cut at 200 characters, more than the line holds at its widest.
@@ -342,7 +356,10 @@ while (-not $r.EOF) { "$($r.Fields.Item(1).Value)  $($r.Fields.Item(0).Value)"; 
 | `Launcher/Core/OutlookMail.cs` | UI-free logic: `MailHit`; the ID from an address (`EntryIdOf`); the condition and query (`Condition`, `Sql`, `Columns`, `Column`); ranking (`Score`) and one row per conversation (`BestOfEachConversation`); text from the index, a sender list joined and the preview on one line (`Text`, `Preview`); the date as shown (`When`) |
 | `Launcher/MailSearch.cs` | Reads the index over OLE DB on its own thread; finds Outlook's program for its icon (`OutlookPath`); opens an email through Outlook's automation |
 | `Launcher/MainWindow.xaml.cs` | `Refresh` (mail as a third source, never above the top row once drawn), `MailRows` and `MailRow` (the rows), `Open` (Enter on an email), `MaxMail` (100) |
-| `Launcher/ResultItem.cs`, `MainWindow.xaml` | `Subtitle`: the email's second line, sender then preview |
+| `Launcher/ResultItem.cs`, `MainWindow.xaml` | `Heading` (the bold sender, then the subject) and `Preview` (the second line) |
+| `Launcher/Core/Highlighted.cs` | Text with the words typed marked where they start a word (`Of`), and its pieces (`Pieces`) |
+| `Launcher/HighlightText.cs` | Draws a `Highlighted` into a TextBlock: the lead semibold, the marked words highlighted (`TextHighlighter`) |
+| `Launcher.Tests/HighlightedTests.cs` | Marking where a word starts and not inside one, every word everywhere, split as the search splits, the longer of two, the lead apart |
 | `Launcher/Core/Ranking.cs` | `EntryKind.Mail` |
 | `Launcher/Core/SettingsFile.cs` | `SearchMail` |
 | `Launcher/Launcher.csproj` | `System.Data.OleDb` 10.0.0, for the OLE DB provider |

@@ -17,6 +17,9 @@
                     <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="FooterBrush" Color="#06000000" />
+                    <!-- What matched the search, as Outlook's search marks it: a highlighter pen's yellow, black text. -->
+                    <SolidColorBrush x:Key="MatchHighlightBrush" Color="#FFF100" />
+                    <SolidColorBrush x:Key="MatchHighlightTextBrush" Color="#E4000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="RowHoverBrush" Color="#0DFFFFFF" />
@@ -24,6 +27,9 @@
                     <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="FooterBrush" Color="#24000000" />
+                    <!-- A shade deeper than Light's, so it doesn't glare against the dark window. -->
+                    <SolidColorBrush x:Key="MatchHighlightBrush" Color="#F2D600" />
+                    <SolidColorBrush x:Key="MatchHighlightTextBrush" Color="#E4000000" />
                 </ResourceDictionary>
                 <!-- Contrast themes: faint fills would vanish, so rows and buttons are outlined in the theme's colours. -->
                 <ResourceDictionary x:Key="HighContrast">
@@ -32,6 +38,8 @@
                     <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="FooterBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="MatchHighlightBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="MatchHighlightTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 

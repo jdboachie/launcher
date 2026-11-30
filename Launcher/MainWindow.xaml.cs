@@ -586,6 +586,7 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// An email's icon: Outlook's, as an app's row shows its own, so an email reads as Outlook's at a glance. Read
     /// from Outlook's program, as a file's icon is; the mail glyph stands in until it's read, or if there's none.
+    /// People's pictures aren't shown: Outlook gives no other program its people's photos.
     /// </summary>
     private static readonly string? MailIcon = MailSearch.OutlookPath is { } outlook ? FileIconKey.For(outlook, FileAttributes.Normal) : null;
 
@@ -598,25 +599,21 @@ public sealed partial class MainWindow : Window
     {
         var search = MailSearch.Search(query, MaxMail, cancel);
         await Task.WhenAll(search, MailIcon is null ? Task.CompletedTask : FileIcons.Ensure([MailIcon]));
-        return (await search).Select(h => (MailRow(h), h.Score)).ToList();
+        return (await search).Select(h => (MailRow(h, query), h.Score)).ToList();
     }
 
     /// <summary>
-    /// An email's row, laid out as Outlook's list lays one out: its subject; under it, who it's from, then the start
-    /// of its text; and on the right, when it came.
+    /// An email's row, laid out as Spotlight lays one out: Outlook's icon; who it's from in bold, then its subject;
+    /// under them, the start of its text; and on the right, when it came. The words of <paramref name="query"/> are
+    /// set apart where they start a word, as Start's search does.
     /// </summary>
-    private static ResultItem MailRow(MailHit hit)
+    private static ResultItem MailRow(MailHit hit, string query)
     {
         var row = new ResultItem(new AppEntry(MailPrefix + hit.EntryId, hit.Subject, EntryKind.Mail), MailGlyph,
             hit.Received == DateTime.MinValue ? "" : OutlookMail.When(hit.Received, DateTime.Now, System.Globalization.CultureInfo.CurrentCulture))
         {
-            Subtitle = (hit.From.Length > 0, hit.Preview.Length > 0) switch
-            {
-                (true, true) => (hit.From, " · " + hit.Preview),
-                (true, false) => (hit.From, ""),
-                (false, true) => ("", hit.Preview),
-                _ => null,
-            },
+            Heading = Highlighted.Of(hit.Subject, query, lead: hit.From),
+            Preview = hit.Preview.Length > 0 ? Highlighted.Of(hit.Preview, query) : null,
         };
         if (MailIcon is null) return row;
         if (FileIcons.TryGet(MailIcon) is { } icon) row.Icon = icon;

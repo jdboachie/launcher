@@ -55,17 +55,20 @@ public sealed class ResultItem : INotifyPropertyChanged
     public Visibility LocationVisibility => Location is null ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>
-    /// The line under the name for a row that isn't somewhere, an email: who it's from, a shade darker as a file's
-    /// folder is (<see cref="SubtitleLead"/>), then the start of its text (<see cref="SubtitleTrail"/>,
-    /// " · Thanks, everyone…"). Null for rows without one.
+    /// An email's first line, as Spotlight shows one: who it's from, set apart, then its subject, with the words
+    /// typed set apart in it (see <see cref="HighlightText"/>). Null for other rows, which show <see cref="Name"/>.
     /// </summary>
-    public (string Lead, string Trail)? Subtitle { get; init; }
+    public Highlighted? Heading { get; init; }
 
-    public string SubtitleLead => Subtitle?.Lead ?? "";
+    public Visibility HeadingVisibility => Heading is null ? Visibility.Collapsed : Visibility.Visible;
 
-    public string SubtitleTrail => Subtitle?.Trail ?? "";
+    /// <summary>The name alone, as every row but an email (<see cref="Heading"/>) has it.</summary>
+    public Visibility PlainVisibility => Heading is null ? Visibility.Visible : Visibility.Collapsed;
 
-    public Visibility SubtitleVisibility => Subtitle is null ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>The line under the name for an email: the start of its text, the words typed set apart. Null for rows without one.</summary>
+    public Highlighted? Preview { get; init; }
+
+    public Visibility PreviewVisibility => Preview is null ? Visibility.Collapsed : Visibility.Visible;
 
     public ImageSource? Icon
     {
