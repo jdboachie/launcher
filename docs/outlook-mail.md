@@ -275,11 +275,19 @@ opened twice, and recording them would fill the book.
 2. Files and mail are searched at the same time, off the UI thread. A newer keystroke cancels both (`_search`).
 3. Files usually come back within `FileWait` (30 ms). The list is drawn with apps and files, or with apps alone
    first if files take longer.
-4. Mail usually takes longer (30–90 ms). When it arrives, the list is drawn again with the emails in.
+4. Mail usually takes longer (10–75 ms). Until it arrives, the **last search's emails stay in the list**, with the
+   new words highlighted (`_lastMail`). When it arrives, the list is drawn again with the new emails in their place.
 
-**An email never moves the top row.** An email that arrives after the list was drawn is placed no higher than the
-row already at the top, so pressing Enter right away still opens what you saw there. If you had moved the selection,
-it stays on that row (`keepSelection`).
+**Emails don't flicker as you type.** Without step 4's holdover, each keystroke drew the list without emails and
+then, tens of milliseconds later, with them: every email row blinked out and back. The last emails are held only while
+you're typing on from, or backspacing over, what was searched (`Continues`: "wed" to "wedd", or back), when they're
+mostly the same emails. After an unrelated change, such as replacing the text, they're dropped at once. Under three
+characters, or with mail off, there are none to hold.
+
+**An email never moves the top row.** An email shown before its own search came in (held over), or one that arrives
+after the list was drawn, is placed no higher than the top row that isn't an email, so pressing Enter right away still
+opens what you saw there, never an email that may no longer match. If you had moved the selection, it stays on that row
+(`keepSelection`).
 
 Enter on an email row (`EntryKind.Mail`, ID `mail:<EntryID>`) hides the launcher and opens the email. Ctrl+Enter
 does the same; there's no second action for emails.
