@@ -82,6 +82,10 @@
                                                 Visibility="{x:Bind LocationVisibility}"
                                                 TextStyle="{StaticResource LocationTextStyle}"
                                                 FolderForeground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <!-- An email's: who it's from, as dark as a folder above, then the start of its text. -->
+                            <TextBlock Visibility="{x:Bind SubtitleVisibility}" Style="{StaticResource LocationTextStyle}">
+                                <Run Text="{x:Bind SubtitleLead}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /><Run Text="{x:Bind SubtitleTrail}" />
+                            </TextBlock>
                         </StackPanel>
                         <!-- What it is ("Application"), or for a document in the cloud, what happened to it lately
                              ("Amos edited this"). A caption, as Start's is: it says less than the name, so it's

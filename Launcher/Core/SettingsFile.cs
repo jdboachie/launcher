@@ -11,6 +11,9 @@ public sealed class AppSettings
 
     public FileSearchSettings FileSearch { get; set; } = new();
 
+    /// <summary>Whether classic Outlook's mail is searched too, as Windows indexes it (see <see cref="OutlookMail"/>).</summary>
+    public bool SearchMail { get; set; } = true;
+
     /// <summary>
     /// The search page offered when nothing matches: its address, with %s where the words go. Empty turns it off.
     /// </summary>

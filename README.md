@@ -69,6 +69,17 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   drawn by GDI, which loads the font for the launcher alone, and are tinted in the text colour. Under its name, a
   page or setting says where in Settings it is (Night light: "Display in Settings\System"), as a file says its folder; Control Panel's items say
   "Control Panel" on the right, as apps say "Application".
+- **Outlook's mail**, from three letters typed: the emails whose subject, sender or body has every word typed (each
+  as the start of a word, as Outlook's search finds them), up to the 100 newest. It's classic Outlook's mail as
+  Windows Search indexes it: Outlook keeps a copy of your mailbox on this PC and hands it to the index, so it's
+  searched with no sign-in of the launcher's own (and no app registration), in tens of milliseconds, without
+  asking Outlook. Each row is laid out as in Outlook's list: Outlook's icon, the subject, under it who it's from
+  and the start of its text, and on the right when it came ("12:32", "Mon", "12 Nov"). Emails rank below apps and
+  files: those found by their subject, then by their sender, then only in their body, and within each the newest
+  first. **Enter** opens one in its own window, as double-clicking it in Outlook does: its address in the index
+  ends in its ID (`mapi16://…/Inbox/곯가가…`, a byte to a character from U+AC00), which Outlook opens through its
+  automation (`GetItemFromID`), starting it if need be. New Outlook gives the index nothing, so its mail isn't
+  found. All of it is in [docs/outlook-mail.md](docs/outlook-mail.md); see `SearchMail` below.
 - When nothing matches, **a web search** for what you typed (Google by default; see `WebSearch` below).
 - Single instance: starting it again shows the running one.
 
@@ -135,9 +146,13 @@ Start Launcher with Windows command).
     "Folders": [ "%USERPROFILE%" ],
     "SkipFolders": [ "AppData", "node_modules", "bin", "obj", "packages", "__pycache__", "venv", "target", "dist", "build" ]
   },
+  "SearchMail": true,
   "WebSearch": "https://www.google.com/search?q=%s"
 }
 ```
+
+`SearchMail` turns Outlook's mail in the results on or off. It needs classic Outlook with your mailbox kept on this
+PC (Cached Exchange Mode, its default) and Windows Search on; with neither, there's simply no mail.
 
 `WebSearch` is the search page offered when nothing matches: its address, with `%s` where the words go
 (`https://duckduckgo.com/?q=%s`, `https://www.bing.com/search?q=%s`). Leave it empty to turn it off.
@@ -167,6 +182,7 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `VirtualDesktops.cs` | Windows' `IVirtualDesktopManager`: brings the launcher to your desktop, finds windows on others |
 | `FileSearch.cs` | File search: the crawl, the change watchers, the cache, opening and revealing files |
 | `ExplorerHome.cs` | Microsoft 365's documents, read from File Explorer's Home, with where each is and what happened to it |
+| `MailSearch.cs` | Outlook's mail: searches Windows Search's index (OLE DB, one connection on a thread of its own) and opens an email through Outlook's automation |
 | `LocationText.cs` | A row's second line, nearest folder first; a long path gives up its middle before its end |
 | `WindowsSettings.cs` | Settings and Control Panel: reads Settings' search data in your language and Control Panel from the shell, and opens them |
 | `ShellIcons.cs` | Reads icons from the shell (from a path, or a file kind's without a file) and caches them on disk |
@@ -179,4 +195,4 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |

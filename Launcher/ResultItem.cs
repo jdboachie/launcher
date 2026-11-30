@@ -54,6 +54,19 @@ public sealed class ResultItem : INotifyPropertyChanged
 
     public Visibility LocationVisibility => Location is null ? Visibility.Collapsed : Visibility.Visible;
 
+    /// <summary>
+    /// The line under the name for a row that isn't somewhere, an email: who it's from, a shade darker as a file's
+    /// folder is (<see cref="SubtitleLead"/>), then the start of its text (<see cref="SubtitleTrail"/>,
+    /// " · Thanks, everyone…"). Null for rows without one.
+    /// </summary>
+    public (string Lead, string Trail)? Subtitle { get; init; }
+
+    public string SubtitleLead => Subtitle?.Lead ?? "";
+
+    public string SubtitleTrail => Subtitle?.Trail ?? "";
+
+    public Visibility SubtitleVisibility => Subtitle is null ? Visibility.Collapsed : Visibility.Visible;
+
     public ImageSource? Icon
     {
         get => _icon;
