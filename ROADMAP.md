@@ -17,13 +17,5 @@ something unrelated to what you're in the middle of.
   apps side by side. Most are one setting or one system call; they'd join the commands there are (Lock, Sleep,
   Shut Down). Each should say its current state ("Dark mode: On"), as Start Launcher with Windows does.
 
-## Finding
-
-
-## Showing
-
-- **Recent searches, with nothing typed.** Windows Search's home now leads with them. Here the empty search lists
-  your most-used apps; recent searches (what you typed, then picked) could head that list.
-
 Source for the Windows Search items: the Windows Insider posts of 2026-07-13 ("Improving Windows Search Box, with
 less clutter and more control") and 2026-10-07 ("From searching to doing").

@@ -591,7 +591,11 @@ public sealed partial class MainWindow : Window
         var available = _entries.Where(IsAvailable).ToList();
         if (string.IsNullOrWhiteSpace(query))
         {
-            Show(Ranking.Rank(query, available, App.Usage, DateTime.Now).Select(e => _items[e.Id]).ToList(), query);
+            // What you searched for and picked lately, then the apps you use most, each once.
+            var recent = RecentRows();
+            var byId = recent.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase);
+            var used = Ranking.Rank(query, available, App.Usage, DateTime.Now);
+            Show(RecentPicks.Lead([.. recent.Select(r => r.Id)], used, e => e.Id).Select(id => byId.GetValueOrDefault(id) ?? _items[id]).ToList(), query);
             return;
         }
 
@@ -1057,6 +1061,63 @@ public sealed partial class MainWindow : Window
         return row;
     }
 
+    /// <summary>How many recent picks lead the list when nothing's typed.</summary>
+    private const int RecentShown = 3;
+
+    /// <summary>
+    /// The rows of what you searched for and picked lately (see <see cref="RecentPicks"/>), newest first, for the
+    /// empty list: each as its row in a search, leaving out what's gone since (an app uninstalled, a file deleted).
+    /// </summary>
+    private List<ResultItem> RecentRows()
+    {
+        var rows = new Dictionary<string, ResultItem>(StringComparer.OrdinalIgnoreCase);
+        bool StillThere(RecentPick pick)
+        {
+            if (RowOf(pick) is not { } row) return false;
+            rows[pick.Id] = row;
+            return true;
+        }
+        return App.Recent.Latest(RecentShown, StillThere).Select(p => rows[p.Id]).ToList();
+    }
+
+    /// <summary>A recent pick's row, as a search shows it; null if it's not there any more.</summary>
+    private ResultItem? RowOf(RecentPick pick)
+    {
+        switch (pick.Kind)
+        {
+            case EntryKind.App:
+                return _items.TryGetValue(pick.Id, out var app) && app.Entry.Kind == EntryKind.App ? app : null;
+            case EntryKind.Setting:
+                return _settingRows.TryGetValue(pick.Id, out var setting) ? setting.Row : null;
+            case EntryKind.Place:
+                return _placeRows.GetValueOrDefault(pick.Id);
+            case EntryKind.File or EntryKind.Folder when App.Files is { } files && AttributesOf(pick) is { } attributes:
+                return FileRow(files, new FileHit(pick.Id, pick.Name, attributes, pick.At, 0));
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// A recent file's or folder's attributes, for its icon; null if it's gone. A document in the cloud, or on another
+    /// PC, is taken to be there: checking could keep the list waiting on the network.
+    /// </summary>
+    private static FileAttributes? AttributesOf(RecentPick pick)
+    {
+        var isFolder = pick.Kind == EntryKind.Folder;
+        if (OfficeRecent.IsWeb(pick.Id) || pick.Id.StartsWith(@"\\", StringComparison.Ordinal))
+            return isFolder ? FileAttributes.Directory : FileAttributes.Normal;
+        try
+        {
+            var attributes = File.GetAttributes(pick.Id);
+            return (attributes & FileAttributes.Directory) != 0 == isFolder ? attributes : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The footer's notice, when something needs saying (see <see cref="ResultsStatus.Footer"/>).</summary>
     private void UpdateFooter()
     {
@@ -1182,6 +1243,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void Open(ResultItem item, bool newWindow = false)
     {
+        App.RecordPick(Query.Text, item.Entry);
         if (item.Entry.Kind is EntryKind.File or EntryKind.Folder)
         {
             // Enter opens it; Ctrl+Enter opens the folder it's in, with it selected.

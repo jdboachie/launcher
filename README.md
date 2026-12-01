@@ -18,6 +18,10 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   "teasm" lists Microsoft Teams above Intel® Graphics Command Center, whose t, e, a, s, m are scattered across
   three words. Typos are offered only when nothing is found as typed: "paint" finds Paint, not PowerPoint too.
   Apps you open often and recently rise; with nothing typed, they're listed first, then everything A–Z.
+- With nothing typed, the list leads with your recent searches, as Windows Search's home does: the last three
+  things you typed something and then picked (an app, file, folder, Settings page or place), newest first, each
+  as its row in a search, so Enter opens it again. Commands and emails aren't kept; neither is what's gone since.
+  An app among them isn't listed again below. The last 20 are kept in `%LOCALAPPDATA%\Launcher\recent.json`.
 - Apps and commands are also found by other words, as Settings' pages are: "browser" finds every browser,
   "email" the mail apps, "spreadsheet" Excel, by the kinds Windows knows them as (Default apps' registrations,
   `Software\Clients`, matched to Start's apps by the program they run). Windows' own apps and the commands have

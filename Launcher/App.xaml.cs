@@ -26,6 +26,8 @@ public partial class App : Application
 
     private static string UsagePath => Path.Combine(DataFolder, "usage.json");
 
+    private static string RecentPath => Path.Combine(DataFolder, "recent.json");
+
     private static string AppListPath => Path.Combine(DataFolder, "apps.json");
 
     private static string SettingsCatalogPath => Path.Combine(DataFolder, "windows-settings.json");
@@ -33,6 +35,9 @@ public partial class App : Application
     internal static AppSettings Settings { get; } = SettingsFile.Load(SettingsPath);
 
     internal static UsageBook Usage { get; } = UsageBook.Load(UsagePath);
+
+    /// <summary>What was searched for and picked lately, to lead the list when nothing's typed.</summary>
+    internal static RecentPicks Recent { get; } = RecentPicks.Load(RecentPath);
 
     /// <summary>File search, or null if it's turned off in settings.</summary>
     internal static FileSearch? Files { get; private set; }
@@ -164,6 +169,24 @@ public partial class App : Application
             try
             {
                 lock (Gate) Usage.Save(UsagePath);
+            }
+            catch (Exception e)
+            {
+                Log(e);
+            }
+        });
+    }
+
+    /// <summary>Notes <paramref name="entry"/> picked after typing <paramref name="query"/> (see <see cref="RecentPicks"/>), and saves the list.</summary>
+    internal static void RecordPick(string query, AppEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return;
+        Recent.Record(query, entry, DateTime.Now);
+        Task.Run(() =>
+        {
+            try
+            {
+                lock (Gate) Recent.Save(RecentPath);
             }
             catch (Exception e)
             {
