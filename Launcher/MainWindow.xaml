@@ -14,7 +14,8 @@
             <RowDefinition Height="56" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="64" />
+            <!-- The search box's height, 56, plus the footer's line along its top. -->
+            <RowDefinition Height="57" />
         </Grid.RowDefinitions>
 
         <!-- Two lines run down the window: the search glyph, app icons and account picture are centred 32px in;
