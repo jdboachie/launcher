@@ -14,32 +14,42 @@
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="RowHoverBrush" Color="#0A000000" />
                     <SolidColorBrush x:Key="RowSelectedBrush" Color="#14000000" />
+                    <!-- A step past selected, so pressing the selected row still shows, the moment it's pressed. -->
+                    <SolidColorBrush x:Key="RowPressedBrush" Color="#1F000000" />
                     <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="FooterBrush" Color="#06000000" />
                     <!-- What matched the search, as Outlook's search marks it: a highlighter pen's yellow, black text. -->
                     <SolidColorBrush x:Key="MatchHighlightBrush" Color="#FFF100" />
                     <SolidColorBrush x:Key="MatchHighlightTextBrush" Color="#E4000000" />
+                    <!-- The quietest text (where a file is, the Ctrl hint's keys): darker than Fluent's tertiary
+                         (#72000000, about 3.3:1 on the acrylic), to about 4.8:1, and still a step below secondary. -->
+                    <SolidColorBrush x:Key="QuietTextBrush" Color="#8F000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="RowHoverBrush" Color="#0DFFFFFF" />
                     <SolidColorBrush x:Key="RowSelectedBrush" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="RowPressedBrush" Color="#26FFFFFF" />
                     <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="FooterBrush" Color="#24000000" />
                     <!-- A shade deeper than Light's, so it doesn't glare against the dark window. -->
                     <SolidColorBrush x:Key="MatchHighlightBrush" Color="#F2D600" />
                     <SolidColorBrush x:Key="MatchHighlightTextBrush" Color="#E4000000" />
+                    <!-- Fluent's tertiary (#8BFFFFFF) already reads at about 5.7:1 on the dark acrylic. -->
+                    <SolidColorBrush x:Key="QuietTextBrush" Color="#8BFFFFFF" />
                 </ResourceDictionary>
                 <!-- Contrast themes: faint fills would vanish, so rows and buttons are outlined in the theme's colours. -->
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="RowHoverBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="RowSelectedBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="RowPressedBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="RowHoverOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="RowSelectedOutlineBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="FooterBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="MatchHighlightBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="MatchHighlightTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="QuietTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -74,7 +84,7 @@
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <VisualState.Setters>
-                                                <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                                <Setter Target="Surface.Background" Value="{ThemeResource RowPressedBrush}" />
                                                 <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowSelectedOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
@@ -92,7 +102,7 @@
                                         </VisualState>
                                         <VisualState x:Name="PressedSelected">
                                             <VisualState.Setters>
-                                                <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                                <Setter Target="Surface.Background" Value="{ThemeResource RowPressedBrush}" />
                                                 <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowSelectedOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
@@ -134,7 +144,7 @@
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <VisualState.Setters>
-                                                <Setter Target="Surface.Background" Value="{ThemeResource RowSelectedBrush}" />
+                                                <Setter Target="Surface.Background" Value="{ThemeResource RowPressedBrush}" />
                                                 <Setter Target="Outline.BorderBrush" Value="{ThemeResource RowSelectedOutlineBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
@@ -200,7 +210,7 @@
                 <Setter Property="FontFamily" Value="{StaticResource ContentControlThemeFontFamily}" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="LineHeight" Value="16" />
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource QuietTextBrush}" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
             </Style>

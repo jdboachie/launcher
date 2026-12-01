@@ -109,8 +109,8 @@
                 <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center"
                             AutomationProperties.Name="Ctrl+Enter">
                     <TextBlock Text="Ctrl" Style="{StaticResource CaptionStyle}"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <FontIcon Glyph="&#xE751;" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                               Foreground="{ThemeResource QuietTextBrush}" />
+                    <FontIcon Glyph="&#xE751;" FontSize="12" Foreground="{ThemeResource QuietTextBrush}" />
                 </StackPanel>
             </StackPanel>
         </Grid>
@@ -200,9 +200,12 @@
             </ListView.ItemTemplate>
         </ListView>
 
+        <!-- "No results", or why the search couldn't be done; never one for the other. -->
         <TextBlock x:Name="NoResults"
                    Grid.Row="2"
-                   Text="No results"
+                   Margin="24,0"
+                   TextWrapping="Wrap"
+                   TextAlignment="Center"
                    FontSize="14"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    HorizontalAlignment="Center"

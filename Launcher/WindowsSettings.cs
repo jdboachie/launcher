@@ -175,7 +175,7 @@ internal static class WindowsSettings
                 lpIDList = item,
                 nShow = (int)Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_SHOWNORMAL,
             };
-            if (!PInvoke.ShellExecuteEx(ref info)) throw new COMException("Couldn't open " + entry.Name, Marshal.GetLastPInvokeError());
+            if (!PInvoke.ShellExecuteEx(ref info)) throw new COMException("Couldn't open " + entry.Name, Marshal.GetHRForLastWin32Error());
         }
     }
 }

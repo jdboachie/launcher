@@ -83,12 +83,13 @@ internal static class MailSearch
     });
 
     /// <summary>
-    /// Runs <paramref name="sql"/> on the index, giving each row to <paramref name="row"/>. False if it was cancelled,
-    /// or the index couldn't be read (Windows Search turned off), after which it isn't asked again for a while.
+    /// Runs <paramref name="sql"/> on the index, giving each row to <paramref name="row"/>. False if it was cancelled.
+    /// Throws <see cref="MailSearchUnavailableException"/> if the index couldn't be read (Windows Search turned off),
+    /// after which it isn't asked again for a while, and throws the same meanwhile.
     /// </summary>
     private static bool Query(string sql, CancellationToken cancel, Action<OleDbDataReader> row)
     {
-        if (DateTime.UtcNow - _failedAt < RetryAfter) return false;
+        if (DateTime.UtcNow - _failedAt < RetryAfter) throw new MailSearchUnavailableException();
         try
         {
             if (_connection is null)
@@ -111,7 +112,7 @@ internal static class MailSearch
             _connection?.Dispose();
             _connection = null;
             _failedAt = DateTime.UtcNow;
-            return false;
+            throw new MailSearchUnavailableException();
         }
     }
 
@@ -162,3 +163,6 @@ internal static class MailSearch
         return true;
     });
 }
+
+/// <summary>Outlook's mail couldn't be searched: Windows Search, which indexes it, didn't answer.</summary>
+internal sealed class MailSearchUnavailableException() : Exception("Windows Search isn't answering, so mail can't be searched");

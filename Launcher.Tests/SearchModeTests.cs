@@ -35,6 +35,76 @@ public class SearchModeTests
     }
 
     [Theory]
+    [InlineData(SearchMode.Apps, null, "apps:")]
+    [InlineData(SearchMode.Files, null, "files:")]
+    [InlineData(SearchMode.Mail, null, "mail:")]
+    [InlineData(SearchMode.Settings, null, "settings:")]
+    [InlineData(SearchMode.Mail, MailRole.From, "from:")]
+    [InlineData(SearchMode.Mail, MailRole.To, "to:")]
+    public void AModeIsTaughtByWhatYouTypeToEnterIt(SearchMode mode, MailRole? role, string shortcut)
+    {
+        Assert.Equal(shortcut, SearchModes.Shortcut(mode, role));
+        var parsed = SearchModes.Parse(shortcut);
+        Assert.NotNull(parsed);
+        Assert.Equal((mode, role), (parsed.Value.Mode, parsed.Value.Role));
+    }
+
+    [Fact]
+    public void EveryModeAndFilterIsOffered() => Assert.Equal(
+        [(SearchMode.Apps, null), (SearchMode.Files, null), (SearchMode.Mail, null), (SearchMode.Mail, MailRole.From),
+            (SearchMode.Mail, MailRole.To), (SearchMode.Settings, null)],
+        SearchModes.Offered.Select(o => (o.Mode, o.Role)));
+
+    [Theory]
+    [InlineData(SearchMode.Mail, null, "Search mail")]
+    [InlineData(SearchMode.Mail, MailRole.From, "Search mail from someone")]
+    [InlineData(SearchMode.Mail, MailRole.To, "Search mail to someone")]
+    [InlineData(SearchMode.Settings, null, "Search settings")]
+    public void AnOfferSaysWhatItSearches(SearchMode mode, MailRole? role, string name) =>
+        Assert.Equal(name, SearchModes.Offered.Single(o => o.Mode == mode && o.Role == role).Name);
+
+    [Theory]
+    [InlineData("ma", SearchMode.Mail, null)]
+    [InlineData("MAIL", SearchMode.Mail, null)]
+    [InlineData(" em", SearchMode.Mail, null)]
+    [InlineData("fi", SearchMode.Files, null)]
+    [InlineData("files", SearchMode.Files, null)]
+    [InlineData("ap", SearchMode.Apps, null)]
+    [InlineData("set", SearchMode.Settings, null)]
+    [InlineData("fr", SearchMode.Mail, MailRole.From)]
+    [InlineData("to", SearchMode.Mail, MailRole.To)]
+    public void TypingTheStartOfAModesNameSuggestsIt(string query, SearchMode mode, MailRole? role)
+    {
+        var suggested = Assert.Single(SearchModes.Suggest(query));
+        Assert.Equal((mode, role), (suggested.Mode, suggested.Role));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("m")] // one letter starts too much
+    [InlineData("mail:")] // already entering it
+    [InlineData("mail bonus")]
+    [InlineData("mailx")]
+    [InlineData("word")]
+    public void AnythingElseSuggestsNoMode(string query) => Assert.Empty(SearchModes.Suggest(query));
+
+    [Theory]
+    [InlineData("search mail", "Search mail", "Search mail from someone", "Search mail to someone")]
+    [InlineData("  Search   MAIL ", "Search mail", "Search mail from someone", "Search mail to someone")]
+    [InlineData("search mail f", "Search mail from someone")]
+    [InlineData("search f", "Search files")]
+    [InlineData("search", "Search apps", "Search files", "Search mail", "Search mail from someone", "Search mail to someone", "Search settings")]
+    public void TypingAnOffersNameFindsIt(string query, params string[] names) =>
+        Assert.Equal(names, SearchModes.Named(query).Select(o => o.Name));
+
+    [Theory]
+    [InlineData("se")] // the first word isn't typed in full: it starts too much
+    [InlineData("searc")]
+    [InlineData("search x")]
+    [InlineData("mail")]
+    public void AnythingElseNamesNoOffer(string query) => Assert.Empty(SearchModes.Named(query));
+
+    [Theory]
     [InlineData("people:")]
     [InlineData("person:abena")]
     public void ThereIsNoPeopleMode(string text) => Assert.Null(SearchModes.Parse(text));

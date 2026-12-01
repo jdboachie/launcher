@@ -47,6 +47,14 @@ How the launcher looks and behaves. These rules come from the owner's correction
   Why: the nearest folder is what tells results with the same name apart.
   <!-- 2026-11-30: picked "nearest first" over "places" in a prototype -->
 
+- **Command names are in sentence case, as Windows' menus are: "Shut down", "Open Launcher settings". Only names keep their capitals.**
+  Why: the same command was "Shut Down" when typed and "Shut down" in the power menu.
+  <!-- 2026-12-01: apple-design review, "yeah all of them please" -->
+
+- **The quietest text (a file's location, an email's preview, the Ctrl hint's keys) uses `QuietTextBrush`, which reads at 4.5:1 or better on the acrylic. Fluent's tertiary doesn't in light mode (about 3.3:1).**
+  Why: the location is what tells files with the same name apart, so it has to be readable, not just quiet.
+  <!-- 2026-12-01: apple-design review -->
+
 ## Icons
 
 - **A result shows the icon Windows' Start shows for it.** For an app or a Settings page, use the icon Start uses, not a generic glyph.
@@ -70,6 +78,26 @@ How the launcher looks and behaves. These rules come from the owner's correction
 - **A row offers only what fits what you're doing. While picking a person for a filter, Enter and Ctrl+Enter both pick them; actions on a person, such as writing them an email, belong elsewhere (see ROADMAP.md).**
   Why: "we're filtering.. but then its giving me an option to send the person a new email".
   <!-- 2026-11-30: the Ctrl hint said "New email" on a person while picking a from: filter -->
+
+- **A search that fails says why, never "No results".** In mail mode, in the results' place ("Windows Search isn't answering, so mail can't be searched"); with other results shown, in the footer. A search that takes longer than 300ms says so in the footer ("Searching mail…"); a quicker one says nothing, so it doesn't flash.
+  Why: an error that looks like an empty result tells you something false about your mail.
+  <!-- 2026-12-01: apple-design review -->
+
+- **Something picked that can't be opened says so.** Within 5 seconds of picking it, the launcher comes back with the reason in the footer ("“report.docx” has been moved or deleted"); after that, it says so the next time it opens. Cancelling the administrator prompt says nothing: you chose that. Use `LaunchFailure`.
+  Why: the launcher has already gone, so otherwise a failure looks like nothing happening.
+  <!-- 2026-12-01: apple-design review -->
+
+- **Rows that come in after the list was drawn never take the top row.** Late files and emails go no higher than the top row you saw (`LateRows`), so Enter opens what you saw.
+  Why: a file arriving 40ms late could otherwise swap the top row just as you press Enter.
+  <!-- 2026-12-01: apple-design review -->
+
+- **Pressing a row or footer button shows at once, even when the row is already selected: pressed is a step past selected (`RowPressedBrush`).**
+  Why: feedback belongs on the press. The selected row is the one most clicked, and pressing it used to change nothing.
+  <!-- 2026-12-01: apple-design review -->
+
+- **Typing the start of a mode's name ("ma", "fr", two letters or more) offers the mode as a row just below the top one, with its shortcut (`mail:`) on the right. Typing the offer's own name ("search mail", once "search" is typed in full) puts it at the top. Modes aren't ranked with the commands.**
+  Why: modes were only there for people who already knew the shortcut. A guess from a few letters sits below the top row, in view without taking Enter; a name typed out is asked for, so it leads. Ranked as commands, "se" would list every "Search …".
+  <!-- 2026-12-01: apple-design review; then '"search mail" doesn't offer me the action' -->
 
 - **Rows ignore the pointer until it moves after the list changes.** A pointer resting over the list must not highlight a row when the results change under it. Moving the pointer, clicking or scrolling re-enables hover.
   Why: Raycast and Spotlight work this way. Without it, typing makes the highlight jump to wherever the mouse happens to sit.

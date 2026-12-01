@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
     private const string HibernateId = "power:hibernate";
     private const string ShutDownId = "power:shutdown";
     private const string WebSearchId = "web:search";
+    private const string ModePrefix = "mode:";
 
     private readonly HWND _hwnd;
     private readonly Dictionary<string, ResultItem> _items = new(StringComparer.OrdinalIgnoreCase);
@@ -87,6 +88,27 @@ public sealed partial class MainWindow : Window
     private bool _canHibernate;
     private readonly DispatcherQueueTimer _ctrlTimer;
     private bool _ctrlHeld;
+
+    /// <summary>
+    /// How long a search runs before the footer says it's searching: a quick one finishes unannounced, so the notice
+    /// doesn't flash on every keystroke.
+    /// </summary>
+    private static readonly TimeSpan BusyAfter = TimeSpan.FromMilliseconds(300);
+
+    private readonly DispatcherQueueTimer _busyTimer;
+
+    /// <summary>What's being waited on, said in the footer once <see cref="BusyAfter"/> has passed ("Searching mail…").</summary>
+    private string? _busy;
+    private string? _busyPending;
+
+    /// <summary>Why the last search couldn't be done (Windows Search not answering), until the next one.</summary>
+    private string? _searchFailure;
+
+    /// <summary>What you picked that couldn't be opened, said in the footer until the launcher next closes.</summary>
+    private string? _launchFailure;
+
+    /// <summary>The modes and filters offered as rows ("Search mail"), by id.</summary>
+    private readonly Dictionary<string, (SearchMode Mode, MailRole? Role, ResultItem Row)> _modeRows = new(StringComparer.OrdinalIgnoreCase);
 
     public MainWindow()
     {
@@ -115,6 +137,14 @@ public sealed partial class MainWindow : Window
         {
             _ctrlHeld = true;
             UpdateCtrlAction();
+        };
+        _busyTimer = DispatcherQueue.CreateTimer();
+        _busyTimer.Interval = BusyAfter;
+        _busyTimer.IsRepeating = false;
+        _busyTimer.Tick += (_, _) =>
+        {
+            _busy = _busyPending;
+            UpdateFooter();
         };
         Root.PreviewKeyDown += Root_PreviewKeyDown;
         Root.PreviewKeyUp += Root_PreviewKeyUp;
@@ -157,14 +187,22 @@ public sealed partial class MainWindow : Window
         Query.MenuClosed += Flyout_Closed;
 
         AddCommand(new AppEntry(QuitId, "Quit Launcher", EntryKind.Command), "");
-        AddCommand(new AppEntry(SettingsId, "Open Launcher Settings", EntryKind.Command), "");
+        AddCommand(new AppEntry(SettingsId, "Open Launcher settings", EntryKind.Command), "");
         _startupCommand = AddCommand(new AppEntry(StartupId, "Start Launcher with Windows", EntryKind.Command), "");
         UpdateStartupCommand();
         // Power commands, like Start's power menu; sleep and hibernate show only while the PC supports them.
         AddCommand(new AppEntry(LockId, "Lock", EntryKind.Command), "");
         AddCommand(new AppEntry(SleepId, "Sleep", EntryKind.Command), "");
         AddCommand(new AppEntry(HibernateId, "Hibernate", EntryKind.Command), "");
-        AddCommand(new AppEntry(ShutDownId, "Shut Down", EntryKind.Command), "");
+        AddCommand(new AppEntry(ShutDownId, "Shut down", EntryKind.Command), "");
+        // The modes, offered when what's typed starts one's name (not ranked with the commands: "se" would list
+        // every "Search …"); each shows its shortcut on the right, to teach it.
+        foreach (var (mode, role, name) in SearchModes.Offered)
+        {
+            var shortcut = SearchModes.Shortcut(mode, role);
+            var id = ModePrefix + shortcut;
+            _modeRows[id] = (mode, role, new ResultItem(new AppEntry(id, name, EntryKind.Command), ModeGlyphOf(mode), shortcut));
+        }
         UpdatePowerOptions();
         Refresh();
         _runningApps = new RunningApps(snapshot => DispatcherQueue.TryEnqueue(() =>
@@ -272,6 +310,8 @@ public sealed partial class MainWindow : Window
         if (!_open) return;
         _open = false;
         EndCtrlHold();
+        // Said while you were here; the next open starts clean.
+        _launchFailure = null;
         Native.Cloak(_hwnd, true);
         foreach (var flyout in Menus) flyout.Hide();
         Query.CloseMenu();
@@ -536,12 +576,14 @@ public sealed partial class MainWindow : Window
     {
         _search?.Cancel();
         _search = null;
+        _searchFailure = null;
         var query = Query.Text;
         if (_state.Mode != SearchMode.All)
         {
             RefreshMode(query);
             return;
         }
+        EndBusy();
         var available = _entries.Where(IsAvailable).ToList();
         if (string.IsNullOrWhiteSpace(query))
         {
@@ -569,14 +611,16 @@ public sealed partial class MainWindow : Window
             : [];
         if (mail is null) _lastMail = null;
         var shown = false;
-        // Sorting is stable: an app and a file that score the same keep the app first. Rows that come in after the
-        // list was drawn don't take the selection from a row you'd moved it to.
-        var capEmails = emails.Count > 0;
+        // Rows that come in after the list was drawn (files that took longer than FileWait, emails) go no higher than
+        // the top row you saw, so Enter still opens it (see LateRows); nor do they take the selection from a row
+        // you'd moved it to.
+        var filesLate = false;
+        var emailsLate = emails.Count > 0;
         void ShowFound()
         {
-            var top = capEmails ? apps.Concat(found).Select(m => m.Score).DefaultIfEmpty(double.MaxValue).Max() : double.MaxValue;
-            var rows = apps.Concat(found).Concat(emails.Select(m => (m.Row, Score: Math.Min(m.Score, top))));
-            Show(rows.OrderByDescending(m => m.Score).Select(m => m.Row).ToList(), query, keepSelection: shown);
+            var drawn = apps.Concat(filesLate ? [] : found).Concat(emailsLate ? [] : emails);
+            var late = (filesLate ? found : []).Concat(emailsLate ? emails : []);
+            Show(LateRows.Order(drawn, late), query, keepSelection: shown);
             shown = true;
         }
         try
@@ -587,6 +631,7 @@ public sealed partial class MainWindow : Window
                 {
                     if (cancel.IsCancellationRequested) return;
                     ShowFound();
+                    filesLate = true;
                 }
                 found.AddRange(await files);
                 if (cancel.IsCancellationRequested) return;
@@ -595,13 +640,22 @@ public sealed partial class MainWindow : Window
             {
                 // The index takes longer than files: what's found so far shows meanwhile, with the last emails.
                 if (!mail.IsCompleted) ShowFound();
-                var hits = await mail;
-                if (cancel.IsCancellationRequested) return;
-                _lastMail = (query, hits);
-                // Coming in after the list was drawn, these go no higher than the top row that isn't an email, so
-                // Enter still opens what you saw there.
-                emails = hits.Select(h => (Row: MailRow(h, query), h.Score)).ToList();
-                capEmails |= shown;
+                try
+                {
+                    var hits = await mail;
+                    if (cancel.IsCancellationRequested) return;
+                    _lastMail = (query, hits);
+                    emails = hits.Select(h => (Row: MailRow(h, query), h.Score)).ToList();
+                }
+                catch (MailSearchUnavailableException e)
+                {
+                    // Everything else is shown; the footer says why there's no mail among it.
+                    if (cancel.IsCancellationRequested) return;
+                    _lastMail = null;
+                    emails = [];
+                    _searchFailure = e.Message;
+                }
+                emailsLate |= shown;
             }
             ShowFound();
         }
@@ -613,6 +667,26 @@ public sealed partial class MainWindow : Window
             App.Log(e);
             Show(apps.Select(m => m.Row).ToList(), query);
         }
+    }
+
+    /// <summary>
+    /// Says <paramref name="what"/> is being waited on ("Searching mail…") once it's taken longer than
+    /// <see cref="BusyAfter"/>. While it's already said, a newer search goes on saying it, without a flicker.
+    /// </summary>
+    private void BeginBusy(string what)
+    {
+        _busyPending = what;
+        if (_busy is not null) _busy = what;
+        else _busyTimer.Start();
+    }
+
+    private void EndBusy()
+    {
+        _busyTimer.Stop();
+        _busyPending = null;
+        if (_busy is null) return;
+        _busy = null;
+        UpdateFooter();
     }
 
     // ---- Modes ----
@@ -706,6 +780,9 @@ public sealed partial class MainWindow : Window
         var cancel = new CancellationTokenSource();
         _search = cancel;
         var now = DateTime.Now;
+        // Outlook's index can take seconds, and the last search's rows stay meanwhile: the footer says it's searching.
+        if (_state.Mode == SearchMode.Mail) BeginBusy("Searching mail…");
+        else EndBusy();
         try
         {
             List<ResultItem> rows;
@@ -756,10 +833,23 @@ public sealed partial class MainWindow : Window
         catch (OperationCanceledException)
         {
         }
+        catch (MailSearchUnavailableException e)
+        {
+            // Said in place of the results, so it can't pass for a search that found nothing.
+            if (cancel.IsCancellationRequested) return;
+            _searchFailure = e.Message;
+            Show([], query, offerWeb: false);
+        }
         catch (Exception e)
         {
             App.Log(e);
-            if (!cancel.IsCancellationRequested) Show([], query, offerWeb: false);
+            if (cancel.IsCancellationRequested) return;
+            _searchFailure = $"{SearchModes.Name(_state.Mode)} couldn't be searched";
+            Show([], query, offerWeb: false);
+        }
+        finally
+        {
+            if (_search == cancel) EndBusy();
         }
     }
 
@@ -859,13 +949,34 @@ public sealed partial class MainWindow : Window
     private void Show(List<ResultItem> rows, string query, bool keepSelection = false, bool offerWeb = true)
     {
         var selected = keepSelection && Results.SelectedIndex > 0 ? Results.SelectedItem as ResultItem : null;
+        if (_state.Mode == SearchMode.All) rows = WithModes(rows, query);
         if (rows.Count == 0 && offerWeb && HasApps && WebSearchRow(query) is { } web) rows = [web];
         Results.ItemsSource = rows;
         if (rows.Count > 0) Results.SelectedIndex = selected is not null && rows.IndexOf(selected) is >= 0 and var at ? at : 0;
-        NoResults.Visibility = rows.Count == 0 && query.Trim().Length > 0 && HasApps ? Visibility.Visible : Visibility.Collapsed;
+        // A failed search says why, in place of the rows; "No results" waits until the apps have been read.
+        var message = ResultsStatus.Empty(rows.Count, query, _searchFailure);
+        NoResults.Text = message ?? "";
+        NoResults.Visibility = message is not null && (HasApps || _searchFailure is not null) ? Visibility.Visible : Visibility.Collapsed;
         UpdateFooter();
         UpdateCtrlAction();
         IgnorePointerUntilItMoves();
+    }
+
+    /// <summary>
+    /// <paramref name="rows"/> with the modes offered for what's typed. Asked for by name ("search mail"), they lead;
+    /// suggested by the start of a mode's name ("ma"), they go just below the top row: in view, but never taking
+    /// Enter from the best match.
+    /// </summary>
+    private List<ResultItem> WithModes(List<ResultItem> rows, string query)
+    {
+        ResultItem RowOf((SearchMode Mode, MailRole? Role, string Name) o) => _modeRows[ModePrefix + SearchModes.Shortcut(o.Mode, o.Role)].Row;
+        var named = SearchModes.Named(query).Where(o => CanEnter(o.Mode)).Select(RowOf).ToList();
+        var suggested = SearchModes.Suggest(query).Where(o => CanEnter(o.Mode)).Select(RowOf).Except(named).ToList();
+        if (named.Count == 0 && suggested.Count == 0) return rows;
+        var withModes = new List<ResultItem>(rows);
+        withModes.InsertRange(Math.Min(1, withModes.Count), suggested);
+        withModes.InsertRange(0, named);
+        return withModes;
     }
 
     /// <summary>
@@ -942,10 +1053,12 @@ public sealed partial class MainWindow : Window
         return row;
     }
 
-    /// <summary>The footer's notice, when something needs saying: a problem with the shortcut, or the first read of Start.</summary>
+    /// <summary>The footer's notice, when something needs saying (see <see cref="ResultsStatus.Footer"/>).</summary>
     private void UpdateFooter()
     {
-        NoticeText.Text = _notice.Length > 0 ? _notice : HasApps ? "" : "Reading apps…";
+        // A failed search with rows shown (mail, among everything else) is said here; with none, in the list's place.
+        var searchFailure = Results.Items.Count > 0 ? _searchFailure : null;
+        NoticeText.Text = ResultsStatus.Footer(_notice, _launchFailure ?? searchFailure, _busy, HasApps);
         NoticeText.Visibility = NoticeText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1071,7 +1184,7 @@ public sealed partial class MainWindow : Window
             App.RecordLaunch(item.Id);
             HideLauncher();
             var path = item.Id;
-            Run(() => (newWindow ? FileSearch.Reveal(path) : FileSearch.Open(path)).GetAwaiter().GetResult());
+            Launch(item.Entry.Name, () => (newWindow ? FileSearch.Reveal(path) : FileSearch.Open(path)).GetAwaiter().GetResult());
             return;
         }
 
@@ -1080,7 +1193,14 @@ public sealed partial class MainWindow : Window
             // Not counted for ranking: an email is rarely opened twice, and they'd fill the usage book.
             HideLauncher();
             var entryId = item.Id[MailPrefix.Length..];
-            Run(() => MailSearch.Open(entryId).GetAwaiter().GetResult());
+            Launch(item.Entry.Name, () => MailSearch.Open(entryId).GetAwaiter().GetResult());
+            return;
+        }
+
+        if (_modeRows.TryGetValue(item.Id, out var offer))
+        {
+            // Into the mode, as typing its shortcut does.
+            Show(_state.Enter(offer.Mode, offer.Role), "");
             return;
         }
 
@@ -1097,7 +1217,7 @@ public sealed partial class MainWindow : Window
             App.RecordLaunch(item.Id);
             HideLauncher();
             var target = item.Id;
-            Run(() => FileSearch.Open(target).GetAwaiter().GetResult());
+            Launch(item.Entry.Name, () => FileSearch.Open(target).GetAwaiter().GetResult());
             return;
         }
 
@@ -1106,7 +1226,7 @@ public sealed partial class MainWindow : Window
             if (!_settingRows.TryGetValue(item.Id, out var setting)) return;
             App.RecordLaunch(item.Id);
             HideLauncher();
-            Run(() => WindowsSettings.Open(setting.Entry));
+            Launch(item.Entry.Name, () => WindowsSettings.Open(setting.Entry));
             return;
         }
 
@@ -1156,7 +1276,7 @@ public sealed partial class MainWindow : Window
         {
             HideLauncher();
         }
-        Run(() => AppIndex.Launch(item.Id));
+        Launch(item.Entry.Name, () => AppIndex.Launch(item.Id));
     }
 
     private static void OpenSettingsFile()
@@ -1170,6 +1290,38 @@ public sealed partial class MainWindow : Window
             // Nothing is set to open .json files.
             Process.Start("notepad.exe", $"\"{App.SettingsPath}\"")?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Opens what you picked off the UI thread. The launcher is out of the way by then, so a failure would look like
+    /// nothing happening: it comes back to say so instead, or says so the next time it opens (see <see cref="LaunchFailure"/>).
+    /// </summary>
+    private void Launch(string name, Action action)
+    {
+        var started = DateTime.UtcNow;
+        Task.Run(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                App.Log(e);
+                if (LaunchFailure.Message(name, ErrorOf(e)) is not { } message) return;
+                var atOnce = LaunchFailure.ShowsAtOnce(DateTime.UtcNow - started);
+                DispatcherQueue.TryEnqueue(() => SayLaunchFailed(message, atOnce));
+            }
+        });
+    }
+
+    private static int? ErrorOf(Exception e) => e is System.ComponentModel.Win32Exception win32 ? win32.NativeErrorCode : LaunchFailure.ErrorOf(e.HResult);
+
+    private void SayLaunchFailed(string message, bool atOnce)
+    {
+        _launchFailure = message;
+        if (!_open && atOnce) ShowLauncher();
+        UpdateFooter();
     }
 
     private static void Run(Action action) => Task.Run(() =>

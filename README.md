@@ -24,10 +24,12 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 - The footer is Start's: your account picture (a menu headed by your name, email and organisation, then Account
   settings, Lock, Sign out), a ··· menu for the launcher (Launcher settings, Quit Launcher) and power (Sleep,
   Hibernate, Shut down, Restart; Sleep and Hibernate only while the PC supports them, checked each time it opens).
-  Between them, a notice when something needs saying, such as the shortcut being taken.
-- Built-in commands, found by typing: **Quit Launcher**, **Open Launcher Settings**,
+  Between them, a notice when something needs saying, such as the shortcut being taken, or something you picked
+  that couldn't be opened ("“report.docx” has been moved or deleted"). If that happens within a few seconds of
+  picking it, the launcher comes back to say so; later than that, it says so the next time it opens.
+- Built-in commands, found by typing: **Quit Launcher**, **Open Launcher settings**,
   **Start Launcher with Windows** (On/Off), and power: **Lock**, **Sleep**, **Hibernate** (each only where
-  available) and **Shut Down**, which asks first (Enter twice to shut down, Esc to back out).
+  available) and **Shut down**, which asks first (Enter twice to shut down, Esc to back out).
 - **Files and folders** by name, from the first letter typed, mixed with the apps by how well each name matches: a
   file that matches better ranks above an app, and an app wins a tie. One letter alone finds only names that start
   with it, since it's somewhere in most names.
@@ -96,7 +98,9 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 - When nothing matches, **a web search** for what you typed (Google by default; see `WebSearch` below).
 - **Modes**, as Spotlight's filters: type a kind's name and a colon (`apps:`, `files:`, `mail:`, `settings:`; `app:`,
   `file:`, `email:` and `setting:` work too) and only that kind is searched, shown by a badge leading the field
-  ("Mail") and said by the field ("Search mail"). Each lists something before anything's typed: every app, most used
+  ("Mail") and said by the field ("Search mail"). Typing the start of a mode's name ("ma", "fr") offers it as a row
+  just below the top one ("Search mail", with `mail:` on its right to teach the shortcut); typing its name ("search
+  mail") puts it at the top. Enter goes into it. Each lists something before anything's typed: every app, most used
   first then A–Z; the documents you opened last; the newest emails; every Settings page, setting and Control Panel
   item, most used first then A–Z. Mail and settings are searched from one letter. There's no web search in a mode.
   **Backspace** in an empty field takes the badge off; **Escape** clears what's typed, then leaves the mode, then
@@ -179,7 +183,10 @@ Start Launcher with Windows command).
 ```
 
 `SearchMail` turns Outlook's mail in the results on or off. It needs classic Outlook with your mailbox kept on this
-PC (Cached Exchange Mode, its default) and Windows Search on; with neither, there's simply no mail.
+PC (Cached Exchange Mode, its default) and Windows Search on. Without classic Outlook there's simply no mail; with
+Windows Search not answering, the launcher says so (in mail mode in place of the results, otherwise in the footer)
+rather than showing "No results", and the footer says "Searching mail…" while a mail search takes longer than
+300ms.
 
 `WebSearch` is the search page offered when nothing matches: its address, with `%s` where the words go
 (`https://duckduckgo.com/?q=%s`, `https://www.bing.com/search?q=%s`). Leave it empty to turn it off.
@@ -226,4 +233,6 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), File Explorer's places (`SystemPlaces`) and where the Recycle Bin keeps its files (`RecycleBin`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), ordering rows that arrive after the list was drawn
+(`LateRows`), what the list and footer say (`ResultsStatus`), what to say when something can't be opened
+(`LaunchFailure`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), File Explorer's places (`SystemPlaces`) and where the Recycle Bin keeps its files (`RecycleBin`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
