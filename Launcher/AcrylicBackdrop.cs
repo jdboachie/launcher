@@ -41,12 +41,23 @@ internal sealed class AcrylicBackdrop : SystemBackdrop
     }
 
     /// <summary>
-    /// Follows a contrast theme being turned on or off (the acrylic then draws as a solid colour), but not the window
-    /// losing focus: it stays drawn as active.
+    /// Follows a contrast theme being turned on or off (the acrylic then draws as a solid colour), and the theme,
+    /// but not the window losing focus: it stays drawn as active.
     /// </summary>
     protected override void OnDefaultSystemBackdropConfigurationChanged(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
     {
-        if (_configuration is not null) _configuration.IsHighContrast = GetDefaultSystemBackdropConfiguration(target, xamlRoot).IsHighContrast;
+        if (_configuration is null) return;
+        // The theme from the content, as the text's colours are; its change event can come after this one.
+        _configuration.Theme = ThemeOf(_content);
+        try
+        {
+            _configuration.IsHighContrast = GetDefaultSystemBackdropConfiguration(target, xamlRoot).IsHighContrast;
+        }
+        catch (ArgumentException)
+        {
+            // Windows turns the question down for some targets mid-change (as the theme switches); the contrast
+            // setting is unchanged then, and an exception here would leave the backdrop on the old theme.
+        }
     }
 
     private void Content_ActualThemeChanged(FrameworkElement sender, object args)
