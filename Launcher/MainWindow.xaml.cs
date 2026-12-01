@@ -67,6 +67,9 @@ public sealed partial class MainWindow : Window
     private readonly HWND _hwnd;
     private readonly Dictionary<string, ResultItem> _items = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<AppEntry> _entries = [];
+
+    /// <summary>Other words the apps and commands are found by ("browser", "screenshot"), by ID: see <see cref="AppWords"/>.</summary>
+    private Dictionary<string, string[]> _words = new();
     private readonly ResultItem _startupCommand;
     private readonly Dictionary<string, (ResultItem Row, SettingEntry Entry)> _settingRows = new(StringComparer.OrdinalIgnoreCase);
     private SettingsSearch? _settings;
@@ -398,6 +401,7 @@ public sealed partial class MainWindow : Window
             }
         }
         _entries.AddRange(commands);
+        _words = AppWords.For(_entries, AppKinds.Read());
         _appNames = new HashSet<string>(apps.Select(a => a.Name), StringComparer.CurrentCultureIgnoreCase);
         foreach (var gone in _items.Keys.Where(id => !keep.Contains(id)).ToList()) _items.Remove(gone);
         _runningApps.SetApps(new AppWindowMatcher(_entries));
@@ -592,7 +596,7 @@ public sealed partial class MainWindow : Window
         }
 
         // Apps and commands, then Settings: sorting is stable, so an app keeps its place above a setting that scores the same.
-        var apps = Ranking.Score(query, available, App.Usage, DateTime.Now).Select(m => (Row: _items[m.Entry.Id], m.Score))
+        var apps = Ranking.Score(query, available, App.Usage, DateTime.Now, _words).Select(m => (Row: _items[m.Entry.Id], m.Score))
             .Concat(SearchSettings(query))
             .Concat(SearchPlaces(query))
             .OrderByDescending(m => m.Score)
@@ -792,7 +796,7 @@ public sealed partial class MainWindow : Window
                 // the list draws only the rows in view.
                 case SearchMode.Apps:
                     var apps = _entries.Where(e => e.Kind == EntryKind.App).ToList();
-                    rows = Ranking.Rank(query, apps, App.Usage, now).Select(e => _items[e.Id]).ToList();
+                    rows = Ranking.Rank(query, apps, App.Usage, now, _words).Select(e => _items[e.Id]).ToList();
                     break;
                 case SearchMode.Settings:
                     rows = query.Trim().Length == 0

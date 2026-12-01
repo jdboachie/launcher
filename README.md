@@ -18,6 +18,11 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   "teasm" lists Microsoft Teams above Intel® Graphics Command Center, whose t, e, a, s, m are scattered across
   three words. Typos are offered only when nothing is found as typed: "paint" finds Paint, not PowerPoint too.
   Apps you open often and recently rise; with nothing typed, they're listed first, then everything A–Z.
+- Apps and commands are also found by other words, as Settings' pages are: "browser" finds every browser,
+  "email" the mail apps, "spreadsheet" Excel, by the kinds Windows knows them as (Default apps' registrations,
+  `Software\Clients`, matched to Start's apps by the program they run). Windows' own apps and the commands have
+  words of their own (`AppWords`): "screenshot" finds Snipping Tool, "command line" Terminal, "power off" Shut
+  down. A word is found from its start, as typed, a step below the same match on a name.
 - **↑/↓** (or Ctrl+N/P, Ctrl+J/K) move, PgUp/PgDn jump, **Enter** opens, Esc clears and then hides. Hold
   **Ctrl** and the end of the search field says what Ctrl+Enter does to the selected row ("Show in folder" for a
   file, "New window" for a running app), as Spotlight does with ⌘. It shows once Ctrl has been held on its own for a quarter of a second, so
@@ -218,6 +223,7 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `Power.cs` | Lock, sign out, sleep, hibernate, shut down and restart |
 | `QueryBox.xaml(.cs)` | The search field. Its text is a TextBlock, because TextBox can't draw Segoe UI Variable Display (its edit engine falls back to Segoe UI); typing, caret, selection, clipboard, undo and the right-click menu are done here as TextBox does them |
 | `RunningApps.cs` | Tracks which apps have windows open, as the taskbar does, and switches to them |
+| `AppKinds.cs` | Reads the kinds of app Windows knows programs as (Default apps' registrations, `Software\Clients`): which are browsers, mail apps, spreadsheets…, for `AppWords` |
 | `VirtualDesktops.cs` | Windows' `IVirtualDesktopManager`: brings the launcher to your desktop, finds windows on others |
 | `FileSearch.cs` | File search: the crawl, the change watchers, the cache, opening and revealing files |
 | `ExplorerHome.cs` | Microsoft 365's documents, read from File Explorer's Home, with where each is and what happened to it |
@@ -238,6 +244,6 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), ordering rows that arrive after the list was drawn
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names) and the other words apps and commands are found by (`AppWords`), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), ordering rows that arrive after the list was drawn
 (`LateRows`), what the list and footer say (`ResultsStatus`), what to say when something can't be opened
 (`LaunchFailure`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), File Explorer's places (`SystemPlaces`) and where the Recycle Bin keeps its files (`RecycleBin`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |

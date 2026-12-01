@@ -72,4 +72,36 @@ public class RankingTests
     public void A_close_typo_ranks_above_letters_scattered_across_a_name() =>
         Assert.Equal(["Microsoft Teams", "Intel® Graphics Command Center"],
             Names(Ranking.Rank("teasm", [new("intel", "Intel® Graphics Command Center"), .. Office], new UsageBook(), Now)));
+
+    private static readonly Dictionary<string, string[]> Words = new()
+    {
+        ["chrome"] = ["browser", "web browser"],
+        ["notepad"] = ["text editor"],
+        ["quit"] = ["exit"],
+    };
+
+    private static string[] Find(string query, params AppEntry[] more) =>
+        Names(Ranking.Rank(query, [.. Apps, .. more], new UsageBook(), Now, Words));
+
+    [Theory]
+    [InlineData("browser")]
+    [InlineData("brow")]
+    [InlineData("web")]
+    public void An_app_is_found_by_its_words(string query) => Assert.Equal(["Google Chrome"], Find(query));
+
+    [Fact]
+    public void A_word_of_several_is_found_by_any_word_in_it() => Assert.Equal(["Notepad"], Find("editor"));
+
+    [Fact]
+    public void Commands_are_found_by_their_words() => Assert.Equal(["Quit Launcher"], Find("exit"));
+
+    [Fact]
+    public void A_name_beats_the_same_match_on_a_word() =>
+        Assert.Equal(["Browser", "Google Chrome"], Find("browser", new AppEntry("browser-app", "Browser")));
+
+    [Theory]
+    [InlineData("brwsr")] // letters in order
+    [InlineData("browsre")] // a typo
+    [InlineData("rowser")] // inside a word
+    public void Words_are_found_only_as_typed_not_guessed_at(string query) => Assert.Empty(Find(query));
 }

@@ -19,9 +19,6 @@ something unrelated to what you're in the middle of.
 
 ## Finding
 
-- **Synonyms for apps and commands.** Settings' pages are found by Windows' own keywords ("wifi" → Network &
-  internet); apps and commands have none ("calculator" → Calculator works, "calc" → Calculator works, but "browser"
-  finds nothing).
 
 ## Showing
 
