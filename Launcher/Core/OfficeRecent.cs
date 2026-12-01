@@ -106,6 +106,16 @@ public static class OfficeRecent
         return scheme is null ? null : $"{scheme}:ofe|u|{url}";
     }
 
+    /// <summary>
+    /// The <paramref name="limit"/> documents opened most lately, newest first: what files mode shows before anything's
+    /// typed, as Office's Home lists them.
+    /// </summary>
+    public static List<FileHit> Newest(IReadOnlyList<RecentDocument> documents, int limit) =>
+        documents.OrderByDescending(d => d.Opened)
+            .Take(limit)
+            .Select(d => new FileHit(d.Target, d.Name, d.Attributes, d.Opened, 0))
+            .ToList();
+
     /// <summary>The documents whose names match <paramref name="query"/>, scored as the file index scores its names.</summary>
     public static List<FileHit> Search(IReadOnlyList<RecentDocument> documents, string query, DateTime now,
         Func<string, double>? bonus = null)

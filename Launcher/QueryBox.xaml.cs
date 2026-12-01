@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
@@ -36,7 +35,7 @@ public sealed partial class QueryBox : UserControl
     private int _anchor;
     private int _caret;
     private int[] _stops = [0];   // caret positions: the boundaries between user-perceived characters
-    private double[] _stopX = [0];
+    private MeasuredStops _measured = MeasuredStops.None; // the stops as drawn, with their places
     private bool _layoutStale = true;
     private double _offset;       // horizontal scroll, when the text is wider than the box
     private EditKind _lastEdit;
@@ -86,7 +85,43 @@ public sealed partial class QueryBox : UserControl
     public string PlaceholderText
     {
         get => Placeholder.Text;
-        set => Placeholder.Text = value;
+        set
+        {
+            Placeholder.Text = value;
+            if (_inToken) InvalidateMeasure();
+        }
+    }
+
+    /// <summary>Text sizes: the field's own, and a token's, which <see cref="InToken"/> takes.</summary>
+    private const double FieldFontSize = 18, TokenFontSize = 16;
+
+    private bool _inToken;
+
+    /// <summary>
+    /// Whether the text is typed into a token (a filter's value, as "From …"): then it's a token's size, and the box is
+    /// only as wide as what's typed, or its placeholder while empty, so the token holds it snugly and grows with it.
+    /// </summary>
+    public bool InToken
+    {
+        get => _inToken;
+        set
+        {
+            if (_inToken == value) return;
+            _inToken = value;
+            Placeholder.FontSize = Display.FontSize = value ? TokenFontSize : FieldFontSize;
+            _layoutStale = true;
+            InvalidateMeasure();
+            Render();
+        }
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var size = base.MeasureOverride(availableSize);
+        if (!_inToken) return size;
+        // The text's TextBlock is on a canvas, so it was measured at its full width.
+        var width = (_text.Length == 0 ? Placeholder.DesiredSize.Width : Display.DesiredSize.Width) + CaretWidth();
+        return new Size(Math.Min(availableSize.Width, Math.Ceiling(width)), size.Height);
     }
 
     /// <summary>
@@ -112,10 +147,12 @@ public sealed partial class QueryBox : UserControl
         var old = _text;
         _text = text;
         _anchor = _caret = caret;
-        _stops = Stops(text);
+        _stops = TextStops.Of(text);
         _layoutStale = true;
         Line.Text = text;
         Placeholder.Opacity = text.Length == 0 ? 1 : 0;
+        // In a token, the box is as wide as the text.
+        if (_inToken) InvalidateMeasure();
         Render();
         TextChanged?.Invoke(this, EventArgs.Empty);
         if (FrameworkElementAutomationPeer.FromElement(this) is QueryBoxAutomationPeer peer)
@@ -420,97 +457,55 @@ public sealed partial class QueryBox : UserControl
 
     // ---- Text positions --------------------------------------------------------------------------------------
 
-    /// <summary>Where the caret can go: before each user-perceived character (so emoji and accents stay whole), and the end.</summary>
-    private static int[] Stops(string text)
-    {
-        var starts = StringInfo.ParseCombiningCharacters(text);
-        var stops = new int[starts.Length + 1];
-        starts.CopyTo(stops, 0);
-        stops[^1] = text.Length;
-        return stops;
-    }
-
-    private int PreviousStop(int i)
-    {
-        var k = Array.BinarySearch(_stops, i);
-        if (k < 0) k = ~k;
-        return _stops[Math.Max(0, k - 1)];
-    }
-
-    private int NextStop(int i)
-    {
-        var k = Array.BinarySearch(_stops, i);
-        k = k < 0 ? ~k : k + 1;
-        return _stops[Math.Min(_stops.Length - 1, k)];
-    }
-
-    private static int Kind(char c) => char.IsWhiteSpace(c) ? 0 : char.IsLetterOrDigit(c) || c == '_' ? 1 : 2;
-
-    /// <summary>Ctrl+Right: past the rest of this word (or run of punctuation) and the spaces after it.</summary>
-    private int NextWord(int i)
-    {
-        if (i >= _text.Length) return _text.Length;
-        var kind = Kind(_text[i]);
-        if (kind != 0) while (i < _text.Length && Kind(_text[i]) == kind) i++;
-        while (i < _text.Length && Kind(_text[i]) == 0) i++;
-        return i;
-    }
-
-    /// <summary>Ctrl+Left: back over spaces, then to the start of the word before them.</summary>
-    private int PreviousWord(int i)
-    {
-        while (i > 0 && Kind(_text[i - 1]) == 0) i--;
-        if (i == 0) return 0;
-        var kind = Kind(_text[i - 1]);
-        while (i > 0 && Kind(_text[i - 1]) == kind) i--;
-        return i;
-    }
-
-    private (int Start, int End) WordAround(int i)
-    {
-        if (_text.Length == 0) return (0, 0);
-        var at = Math.Min(i, _text.Length - 1);
-        var kind = Kind(_text[at]);
-        int start = at, end = at;
-        while (start > 0 && Kind(_text[start - 1]) == kind) start--;
-        while (end < _text.Length && Kind(_text[end]) == kind) end++;
-        return (start, end);
-    }
+    // Where the caret stands and moves (see TextStops, tested in Core).
+    private int PreviousStop(int i) => TextStops.Previous(_stops, i);
+    private int NextStop(int i) => TextStops.Next(_stops, i);
+    private int NextWord(int i) => TextStops.NextWord(_text, i);
+    private int PreviousWord(int i) => TextStops.PreviousWord(_text, i);
+    private (int Start, int End) WordAround(int i) => TextStops.WordAround(_text, i);
 
     /// <summary>The caret stop nearest to <paramref name="x"/> (relative to the box).</summary>
     private int StopAt(double x)
     {
         EnsureLayout();
-        x += _offset;
-        var best = 0;
-        for (var k = 1; k < _stops.Length; k++)
-        {
-            if (Math.Abs(_stopX[k] - x) < Math.Abs(_stopX[best] - x)) best = k;
-        }
-        return _stops[best];
+        return _measured.Nearest(x + _offset);
     }
 
     /// <summary>The x of every caret stop, from where the TextBlock actually put each character.</summary>
     private void EnsureLayout()
     {
-        if (!_layoutStale) return;
-        _layoutStale = false;
-        Display.UpdateLayout();
-        _stopX = new double[_stops.Length];
-        for (var k = 0; k < _stops.Length; k++)
+        if (!_layoutStale || _layingOut) return;
+        // Laying out can resize the box (in a token, it's as wide as the text), whose SizeChanged draws it again:
+        // that waits (see Render) until the stops are measured, and this drawing goes on with the new size.
+        _layingOut = true;
+        try
         {
-            var i = _stops[k];
-            if (_text.Length == 0) break;
-            var position = i >= _text.Length ? Line.ContentEnd : Line.ContentStart.GetPositionAtOffset(i, LogicalDirection.Forward);
-            _stopX[k] = position.GetCharacterRect(LogicalDirection.Forward).X;
+            Display.UpdateLayout();
+            var stops = _stops;
+            var stopX = new double[stops.Length];
+            for (var k = 0; k < stops.Length; k++)
+            {
+                var i = stops[k];
+                if (_text.Length == 0) break;
+                var position = i >= _text.Length ? Line.ContentEnd : Line.ContentStart.GetPositionAtOffset(i, LogicalDirection.Forward);
+                stopX[k] = position.GetCharacterRect(LogicalDirection.Forward).X;
+            }
+            // The stops and their places together, so neither is ever read against the other's text.
+            _measured = new MeasuredStops(stops, stopX);
+            _layoutStale = false;
+        }
+        finally
+        {
+            _layingOut = false;
         }
     }
+
+    private bool _layingOut;
 
     private double CaretX()
     {
         EnsureLayout();
-        var k = Array.BinarySearch(_stops, _caret);
-        return k >= 0 ? _stopX[k] : 0;
+        return _measured.XOf(_caret);
     }
 
     // ---- Drawing ---------------------------------------------------------------------------------------------
@@ -525,14 +520,15 @@ public sealed partial class QueryBox : UserControl
 
     private void Render()
     {
-        if (!IsLoaded) return;
+        // While laying out, the caret stops are half measured; the drawing that laid out finishes the job.
+        if (!IsLoaded || _layingOut) return;
         EnsureLayout();
 
         // Keep the caret in view, and don't leave empty space at the end once the text fits again.
         var width = Surface.ActualWidth;
         var caretWidth = CaretWidth();
         var caretX = CaretX();
-        var textWidth = _stopX[^1];
+        var textWidth = _measured.Width;
         if (caretX - _offset > width - caretWidth) _offset = caretX - width + caretWidth;
         if (caretX - _offset < 0) _offset = caretX;
         _offset = Math.Max(0, Math.Min(_offset, textWidth + caretWidth - width));

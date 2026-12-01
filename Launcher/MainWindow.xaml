@@ -6,6 +6,10 @@
     xmlns:local="using:Launcher">
 
     <Grid x:Name="Root" Background="Transparent">
+        <Grid.Resources>
+            <!-- A mode's badge and filters' tokens: a control's height, within the 56px search row. -->
+            <x:Double x:Key="TokenHeight">32</x:Double>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="56" />
             <RowDefinition Height="Auto" />
@@ -22,12 +26,80 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <FontIcon Glyph="&#xE721;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <local:QueryBox x:Name="Query"
-                            Grid.Column="1"
+            <!-- In a mode ("mail:"), its badge leads the field, as Spotlight's does; then the filters' tokens, as Mail on
+                 the Mac shows them: From, then the person picked. While a filter's person is being picked ("from:"),
+                 its token is the field: you type into it. -->
+            <Grid Grid.Column="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="ModeTokens" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" Visibility="Collapsed">
+                    <Border Height="{StaticResource TokenHeight}" Padding="6,0,8,0"
                             VerticalAlignment="Center"
-                            PlaceholderText="Search apps, files and settings"
-                            AutomationProperties.Name="Search apps, files and settings"
-                            PreviewKeyDown="Query_PreviewKeyDown" />
+                            CornerRadius="4"
+                            BorderThickness="1"
+                            Background="{ThemeResource RowSelectedBrush}"
+                            BorderBrush="{ThemeResource RowSelectedOutlineBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon x:Name="ModeGlyph" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ModeName" FontSize="16" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <!-- Filters picked, in the order they were: at most one From and one To. -->
+                    <Border x:Name="FilterToken1"
+                            Visibility="Collapsed"
+                            Height="{StaticResource TokenHeight}" Padding="8,0"
+                            VerticalAlignment="Center"
+                            CornerRadius="4"
+                            BorderThickness="1"
+                            Background="{ThemeResource RowSelectedBrush}"
+                            BorderBrush="{ThemeResource RowSelectedOutlineBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock x:Name="FilterRole1" FontSize="16" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="FilterName1" FontSize="16" VerticalAlignment="Center" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="FilterToken2"
+                            Visibility="Collapsed"
+                            Height="{StaticResource TokenHeight}" Padding="8,0"
+                            VerticalAlignment="Center"
+                            CornerRadius="4"
+                            BorderThickness="1"
+                            Background="{ThemeResource RowSelectedBrush}"
+                            BorderBrush="{ThemeResource RowSelectedOutlineBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock x:Name="FilterRole2" FontSize="16" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="FilterName2" FontSize="16" VerticalAlignment="Center" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <!-- The field; while picking, a token around what's typed (FieldPill), only as wide as it. -->
+                <Grid x:Name="Field" Grid.Column="1" VerticalAlignment="Center">
+                    <Border x:Name="FieldPill"
+                            Visibility="Collapsed"
+                            CornerRadius="4"
+                            BorderThickness="1"
+                            Background="{ThemeResource RowSelectedBrush}"
+                            BorderBrush="{ThemeResource RowSelectedOutlineBrush}" />
+                    <Grid x:Name="FieldContent">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="FieldRole" FontSize="16" VerticalAlignment="Center" Margin="0,0,5,0"
+                                   Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <local:QueryBox x:Name="Query"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        PlaceholderText="Search apps, files and settings"
+                                        AutomationProperties.Name="Search apps, files and settings"
+                                        PreviewKeyDown="Query_PreviewKeyDown" />
+                    </Grid>
+                </Grid>
+            </Grid>
             <!-- While Ctrl is held, what Ctrl+Enter does to the selected row, at the end of the field you're typing in. -->
             <StackPanel x:Name="CtrlHint" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                         Visibility="Collapsed">

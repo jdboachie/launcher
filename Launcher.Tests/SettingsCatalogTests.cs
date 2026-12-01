@@ -188,6 +188,16 @@ public class SettingsCatalogTests
         new(SettingsCatalog.Build([Display, NightLight, Proxy], SettingsCatalog.ParseSearchData(SearchData, Resolve)).Concat(extra));
 
     [Fact]
+    public void AllListsEveryEntryMostUsedFirstThenByName()
+    {
+        var search = Search();
+        var all = search.All(id => id == search.Search("proxy", 1)[0].Entry.Id ? 10 : 0).Select(e => e.Name).ToList();
+        Assert.Equal(search.Count, all.Count);
+        Assert.Equal("Proxy", all[0]);
+        Assert.Equal(all.Skip(1).Order(StringComparer.CurrentCultureIgnoreCase), all.Skip(1));
+    }
+
+    [Fact]
     public void APageRanksAboveASettingThatMatchesAsWell()
     {
         var names = Search().Search("night", 10).Select(h => h.Entry.Name).ToList();
@@ -252,6 +262,10 @@ public class SettingsCatalogTests
         Assert.Equal(["Night light"], Search().Search("ni", 10).Select(h => h.Entry.Name));
         Assert.Equal(["Night light", "Night light settings"], Search().Search("nig", 10).Select(h => h.Entry.Name));
     }
+
+    [Fact]
+    public void InSettingsModeSettingsAreSearchedFromOneLetter() =>
+        Assert.Equal(["Night light", "Night light settings"], Search().Search("n", 10, settingMinLength: 1).Select(h => h.Entry.Name));
 
     [Fact]
     public void ASettingFoundByAKeywordRanksBelowOneFoundByName()

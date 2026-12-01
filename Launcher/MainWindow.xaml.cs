@@ -143,7 +143,17 @@ public sealed partial class MainWindow : Window
                 Query.Focus(FocusState.Programmatic);
             }
         };
-        Query.TextChanged += (_, _) => Refresh();
+        Query.TextChanged += (_, _) =>
+        {
+            // A mode's name and a colon ("mail:") puts the search in that mode; what follows is the search.
+            if (SearchModes.Parse(Query.Text) is { } typed && CanEnter(typed.Mode))
+            {
+                // In mail, "from:" or "to:" adds to the filters there are, in any order; one of each, the newer
+                // taking the place of the older.
+                Show(_state.Enter(typed.Mode, typed.Role), typed.Text);
+            }
+            else Refresh();
+        };
         Query.MenuClosed += Flyout_Closed;
 
         AddCommand(new AppEntry(QuitId, "Quit Launcher", EntryKind.Command), "");
@@ -268,7 +278,8 @@ public sealed partial class MainWindow : Window
         if (returnFocus) ReturnFocus();
 
         // Start fresh next time; done now, while cloaked (still rendering), so the next open shows it finished.
-        if (Query.Text.Length > 0) Query.Text = "";
+        if (_state.Mode != SearchMode.All) Show(SearchState.Everything, "");
+        else if (Query.Text.Length > 0) Query.Text = "";
         else Refresh();
     }
 
@@ -448,15 +459,25 @@ public sealed partial class MainWindow : Window
     /// Settings' pages and settings and Control Panel's items that match, scored on the apps' scale. A Control Panel
     /// item that's also in Start (Windows Tools) shows once, as the app.
     /// </summary>
-    private IEnumerable<(ResultItem Row, double Score)> SearchSettings(string query)
+    private IEnumerable<(ResultItem Row, double Score)> SearchSettings(string query, int minLength = SettingsQueryMinLength, int max = MaxSettings,
+        int settingMinLength = SettingsSearch.SettingMinLength)
     {
-        if (_settings is null || query.Trim().Length < SettingsQueryMinLength) return [];
+        if (_settings is null || query.Trim().Length < minLength) return [];
         var now = DateTime.Now;
-        return _settings.Search(query, MaxSettings, id => App.Usage.Bonus(id, now))
+        return _settings.Search(query, max, id => App.Usage.Bonus(id, now), settingMinLength)
             .Where(h => !(h.Entry.Kind == SettingKind.ControlPanel && _appNames.Contains(h.Entry.Name)))
             .Where(h => _settingRows.ContainsKey(h.Entry.Id))
             .Select(h => (_settingRows[h.Entry.Id].Row, h.Score));
     }
+
+    /// <summary>Every Settings page, setting and Control Panel item, the most used first, then A to Z; as searching, an item that's also an app shows as the app.</summary>
+    private List<ResultItem> AllSettings(DateTime now) =>
+        _settings is null ? []
+        : _settings.All(id => App.Usage.Bonus(id, now))
+            .Where(e => !(e.Kind == SettingKind.ControlPanel && _appNames.Contains(e.Name)))
+            .Where(e => _settingRows.ContainsKey(e.Id))
+            .Select(e => _settingRows[e.Id].Row)
+            .ToList();
 
     /// <summary>Marks the apps with windows open, from the latest look. True if any mark changed.</summary>
     private bool UpdateRunning()
@@ -514,6 +535,11 @@ public sealed partial class MainWindow : Window
         _search?.Cancel();
         _search = null;
         var query = Query.Text;
+        if (_state.Mode != SearchMode.All)
+        {
+            RefreshMode(query);
+            return;
+        }
         var available = _entries.Where(IsAvailable).ToList();
         if (string.IsNullOrWhiteSpace(query))
         {
@@ -586,15 +612,185 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>Finds files, then has their icons ready (they nearly always are already), so rows show them from the start.</summary>
-    private static async Task<List<(ResultItem Row, double Score)>> FileRows(FileSearch files, string query, CancellationToken cancel)
+    // ---- Modes ----
+
+    /// <summary>What's searched: everything, or a mode, with mail's filters (see <see cref="SearchState"/>).</summary>
+    private SearchState _state = SearchState.Everything;
+
+    /// <summary>The signed-in user's email address, left out of the people to pick: you don't filter by yourself.</summary>
+    private string? _me;
+
+    /// <summary>How many rows a mode lists: more than everything mixed, as the list is all of one kind.</summary>
+    private const int MaxModeRows = 50;
+
+    private const string PersonPrefix = "person:";
+    private const string PersonGlyph = "\uE77B";
+
+    /// <summary>Whether a mode has anything to search: mail needs classic Outlook, and mail search turned on.</summary>
+    private static bool CanEnter(SearchMode mode) => mode switch
     {
-        var hits = await files.Search(query, MaxFiles, cancel);
+        SearchMode.Mail => App.Settings.SearchMail && MailSearch.OutlookPath is not null,
+        _ => true,
+    };
+
+    /// <summary>A mode's glyph on its badge: the one its kind of thing shows elsewhere in the launcher.</summary>
+    private static string ModeGlyphOf(SearchMode mode) => mode switch
+    {
+        SearchMode.Apps => "\uE71D",
+        SearchMode.Files => "\uE8B7",
+        SearchMode.Mail => MailGlyph,
+        SearchMode.Settings => SettingsGlyph,
+        _ => "",
+    };
+
+    /// <summary>
+    /// Puts the search in <paramref name="state"/>, with <paramref name="text"/> typed, and shows it: a mode's badge
+    /// leads the field, as Spotlight's does; in mail, the filters' tokens follow it, as Mail on the Mac shows them
+    /// ("From Abena Mensah"); while a person is picked for one, its token is the field, typed into ("From ab▌"); and
+    /// the field says what it searches.
+    /// </summary>
+    private void Show(SearchState state, string text)
+    {
+        _state = state;
+        _lastMail = null;
+        ModeTokens.Visibility = state.Mode == SearchMode.All ? Visibility.Collapsed : Visibility.Visible;
+        ModeGlyph.Glyph = ModeGlyphOf(state.Mode);
+        ModeName.Text = SearchModes.Name(state.Mode);
+        var filters = state.Filters;
+        ShowToken(FilterToken1, FilterRole1, FilterName1, filters.Count > 0 ? filters[0] : null);
+        ShowToken(FilterToken2, FilterRole2, FilterName2, filters.Count > 1 ? filters[1] : null);
+        ShowField(state.Picking);
+        Query.PlaceholderText = state.Placeholder;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Query, state.AccessibleName);
+        // Setting the same text raises nothing, so the search is run here; otherwise the change runs it.
+        if (Query.Text == text) Refresh();
+        else Query.Text = text;
+    }
+
+    /// <summary>A filter's token: its side ("From"), then its person; hidden for none.</summary>
+    private static void ShowToken(Border token, TextBlock role, TextBlock name, MailFilter? filter)
+    {
+        token.Visibility = filter is null ? Visibility.Collapsed : Visibility.Visible;
+        if (filter is null) return;
+        role.Text = SearchModes.Name(filter.Role);
+        name.Text = filter.Name;
+        name.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>
+    /// The field as a token while a person is picked for <paramref name="picking"/>'s side: its side ("From"), then
+    /// what's typed, at a token's size, the token as wide as the text. Otherwise the plain field, filling the row.
+    /// </summary>
+    private void ShowField(MailRole? picking)
+    {
+        var inToken = picking is not null;
+        FieldPill.Visibility = FieldRole.Visibility = inToken ? Visibility.Visible : Visibility.Collapsed;
+        FieldRole.Text = picking is { } role ? SearchModes.Name(role) : "";
+        // A token's height and padding, as the others have.
+        Field.Height = inToken ? (double)Root.Resources["TokenHeight"] : double.NaN;
+        FieldContent.Margin = inToken ? new Thickness(8, 0, 8, 0) : new Thickness(0);
+        Field.HorizontalAlignment = inToken ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        Query.InToken = inToken;
+    }
+
+    /// <summary>
+    /// Shows what a mode finds: only its kind of thing, and something even before anything's typed (the apps you use
+    /// most, the documents you opened last, the newest emails, the people on emails lately, Settings' main pages). The
+    /// rows of the last search stay until the new ones come in, so the list doesn't empty and fill as you type.
+    /// </summary>
+    private async void RefreshMode(string query)
+    {
+        var cancel = new CancellationTokenSource();
+        _search = cancel;
+        var now = DateTime.Now;
+        try
+        {
+            List<ResultItem> rows;
+            switch (_state.Mode)
+            {
+                // Apps and Settings list everything they have, as Start's All apps does: they're known already, and
+                // the list draws only the rows in view.
+                case SearchMode.Apps:
+                    var apps = _entries.Where(e => e.Kind == EntryKind.App).ToList();
+                    rows = Ranking.Rank(query, apps, App.Usage, now).Select(e => _items[e.Id]).ToList();
+                    break;
+                case SearchMode.Settings:
+                    rows = query.Trim().Length == 0
+                        ? AllSettings(now)
+                        : SearchSettings(query, minLength: 1, max: int.MaxValue, settingMinLength: 1).Select(m => m.Row).ToList();
+                    break;
+                case SearchMode.Files:
+                    if (App.Files is not { } files)
+                    {
+                        rows = [];
+                        break;
+                    }
+                    rows = query.Trim().Length == 0
+                        ? await FileRows(files, files.Recent(MaxModeRows), cancel.Token)
+                        : (await FileRows(files, query, cancel.Token, MaxModeRows)).Select(m => m.Row).ToList();
+                    break;
+                case SearchMode.Mail when _state.Picking is { } role:
+                    var people = await MailSearch.People(query, role, _state.Filters, _me, cancel.Token);
+                    if (MailIcon is not null) await FileIcons.Ensure([MailIcon]);
+                    // An address typed in full is offered even if it isn't on a recent email.
+                    var typed = query.Trim();
+                    if (typed.Contains('@') && !typed.Contains(' ') && !people.Any(p => p.Address.Equals(typed, StringComparison.OrdinalIgnoreCase)))
+                        people.Add(new Person(typed, typed, 0, DateTime.MinValue));
+                    rows = people.Take(MaxModeRows).Select(PersonRow).ToList();
+                    break;
+                case SearchMode.Mail:
+                    var hits = await MailHits(query, cancel.Token, minLength: 0, _state.Filters);
+                    rows = hits.Take(MaxModeRows).Select(h => MailRow(h, query)).ToList();
+                    break;
+                default:
+                    return;
+            }
+            if (cancel.IsCancellationRequested) return;
+            Show(rows, query, offerWeb: false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+            if (!cancel.IsCancellationRequested) Show([], query, offerWeb: false);
+        }
+    }
+
+    /// <summary>
+    /// A person's row: their name, and their address on the right. Outlook's icon, as emails have, since Outlook
+    /// gives no other program its people's pictures. Enter (or Ctrl+Enter) picks them for the filter.
+    /// </summary>
+    private static ResultItem PersonRow(Person person)
+    {
+        var row = new ResultItem(new AppEntry(PersonPrefix + person.Address, person.Name, EntryKind.Person), PersonGlyph, person.Address);
+        if (MailIcon is null) return row;
+        if (FileIcons.TryGet(MailIcon) is { } icon) row.Icon = icon;
+        else FileIcons.FillWhenRead(row, MailIcon);
+        return row;
+    }
+
+    /// <summary>Finds files, then has their icons ready (they nearly always are already), so rows show them from the start.</summary>
+    private static async Task<List<(ResultItem Row, double Score)>> FileRows(FileSearch files, string query, CancellationToken cancel,
+        int limit = MaxFiles)
+    {
+        var hits = await files.Search(query, limit, cancel);
         cancel.ThrowIfCancellationRequested();
         await Task.WhenAll(
             FileIcons.Ensure(hits.Select(h => FileIconKey.For(h.Path, h.Attributes))),
             FileThumbnails.Ensure(hits.Select(h => (h.Path, h.Attributes))));
         return hits.Select(h => (FileRow(files, h), h.Score)).ToList();
+    }
+
+    /// <summary>Rows for files already found (the documents opened last), with their icons ready, as for a search.</summary>
+    private static async Task<List<ResultItem>> FileRows(FileSearch files, List<FileHit> hits, CancellationToken cancel)
+    {
+        await Task.WhenAll(
+            FileIcons.Ensure(hits.Select(h => FileIconKey.For(h.Path, h.Attributes))),
+            FileThumbnails.Ensure(hits.Select(h => (h.Path, h.Attributes))));
+        cancel.ThrowIfCancellationRequested();
+        return hits.Select(h => FileRow(files, h)).ToList();
     }
 
     /// <summary>
@@ -609,9 +805,10 @@ public sealed partial class MainWindow : Window
     private const string MailPrefix = "mail:";
 
     /// <summary>Finds emails in Outlook's mail (see <see cref="MailSearch"/>), with their icon ready.</summary>
-    private static async Task<List<MailHit>> MailHits(string query, CancellationToken cancel)
+    private static async Task<List<MailHit>> MailHits(string query, CancellationToken cancel,
+        int minLength = OutlookMail.MinQueryLength, IReadOnlyList<MailFilter>? filters = null)
     {
-        var search = MailSearch.Search(query, MaxMail, cancel);
+        var search = MailSearch.Search(query, MaxMail, cancel, minLength, filters);
         await Task.WhenAll(search, MailIcon is null ? Task.CompletedTask : FileIcons.Ensure([MailIcon]));
         return await search;
     }
@@ -652,12 +849,12 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Shows the rows, the first selected; with <paramref name="keepSelection"/>, a row you'd moved the selection to
     /// stays selected (if it's still there). With nothing found, a web search for what was typed is offered instead
-    /// of a dead end.
+    /// of a dead end, unless <paramref name="offerWeb"/> is false (in a mode, which searches only its own kind).
     /// </summary>
-    private void Show(List<ResultItem> rows, string query, bool keepSelection = false)
+    private void Show(List<ResultItem> rows, string query, bool keepSelection = false, bool offerWeb = true)
     {
         var selected = keepSelection && Results.SelectedIndex > 0 ? Results.SelectedItem as ResultItem : null;
-        if (rows.Count == 0 && HasApps && WebSearchRow(query) is { } web) rows = [web];
+        if (rows.Count == 0 && offerWeb && HasApps && WebSearchRow(query) is { } web) rows = [web];
         Results.ItemsSource = rows;
         if (rows.Count > 0) Results.SelectedIndex = selected is not null && rows.IndexOf(selected) is >= 0 and var at ? at : 0;
         NoResults.Visibility = rows.Count == 0 && query.Trim().Length > 0 && HasApps ? Visibility.Visible : Visibility.Collapsed;
@@ -820,8 +1017,15 @@ public sealed partial class MainWindow : Window
                 if (Results.SelectedItem is ResultItem item) Open(item, newWindow: ctrl);
                 break;
             case VirtualKey.Escape:
+                // Clears what's typed, then leaves the mode, then closes.
                 if (Query.Text.Length > 0) Query.Text = "";
+                else if (_state.Mode != SearchMode.All) Show(SearchState.Everything, "");
                 else HideLauncher();
+                break;
+            case VirtualKey.Back when Query.Text.Length == 0 && !ctrl:
+                // Backspace in an empty field takes off the last token, then the mode's badge.
+                if (_state.Back() is not { } back) return;
+                Show(back, "");
                 break;
             default:
                 return;
@@ -872,6 +1076,13 @@ public sealed partial class MainWindow : Window
             HideLauncher();
             var entryId = item.Id[MailPrefix.Length..];
             Run(() => MailSearch.Open(entryId).GetAwaiter().GetResult());
+            return;
+        }
+
+        if (item.Entry.Kind == EntryKind.Person)
+        {
+            // They're the filter's person; the emails from (or to) them are listed, to search on.
+            Show(_state.Pick(item.Entry.Name, item.Id[PersonPrefix.Length..]), "");
             return;
         }
 
@@ -968,6 +1179,7 @@ public sealed partial class MainWindow : Window
         try
         {
             if (await Account.Load(PictureDips) is not { } account) return;
+            _me = account.Email;
             if (account.Name is { } name)
             {
                 Picture.DisplayName = name;

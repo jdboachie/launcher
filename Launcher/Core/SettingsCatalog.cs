@@ -203,14 +203,25 @@ public sealed class SettingsSearch
 
     public int Count => _entries.Length;
 
-    /// <summary>The best <paramref name="max"/> matches, best first, with <paramref name="bonus"/> (for use) in their scores.</summary>
-    public List<(SettingEntry Entry, double Score)> Search(string query, int max, Func<string, double>? bonus = null)
+    /// <summary>Every entry, as settings mode lists them before anything's typed: the most used first (<paramref name="bonus"/>), then A to Z.</summary>
+    public List<SettingEntry> All(Func<string, double>? bonus = null) =>
+        _entries.OrderByDescending(e => bonus?.Invoke(e.Id) ?? 0)
+            .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+    /// <summary>
+    /// The best <paramref name="max"/> matches, best first, with <paramref name="bonus"/> (for use) in their scores.
+    /// Settings (not pages) are searched from <paramref name="settingMinLength"/> letters: in everything, from
+    /// <see cref="SettingMinLength"/>; in settings mode, which lists nothing else, from one.
+    /// </summary>
+    public List<(SettingEntry Entry, double Score)> Search(string query, int max, Func<string, double>? bonus = null,
+        int settingMinLength = SettingMinLength)
     {
         var tokens = query.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var hits = new List<(SettingEntry Entry, double Score)>();
         if (tokens.Length == 0) return hits;
         var whole = string.Join(' ', tokens);
-        var settings = whole.Length >= SettingMinLength;
+        var settings = whole.Length >= settingMinLength;
 
         for (var i = 0; i < _entries.Length; i++)
         {

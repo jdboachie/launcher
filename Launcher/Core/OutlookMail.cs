@@ -3,6 +3,12 @@ using System.Text;
 
 namespace Launcher;
 
+/// <summary>Which side of an email a person is on: who it's from, or who it went to (Cc included).</summary>
+public enum MailRole { From, To }
+
+/// <summary>Only the emails from, or to, the person at <paramref name="Address"/> (<paramref name="Name"/>, as shown).</summary>
+public sealed record MailFilter(MailRole Role, string Name, string Address);
+
 /// <summary>
 /// An email in Outlook: its subject, who sent it (<paramref name="From"/>, by name), when it came, the ID Outlook
 /// opens it by (<paramref name="EntryId"/>), and the start of its text (<paramref name="Preview"/>, as Outlook's
@@ -47,11 +53,12 @@ public static partial class OutlookMail
     /// <summary>
     /// What was typed, as the index's full-text condition: every word, each found as the start of a word ("bon*"),
     /// as Outlook's own search finds them. Only letters and digits are kept, so nothing typed is read as the query's
-    /// own syntax ("BP-26.2" is "BP", "26" and "2"). Null when there's too little to search for.
+    /// own syntax ("BP-26.2" is "BP", "26" and "2"). Null when there's too little to search for: fewer than
+    /// <paramref name="minLength"/> characters, or no word.
     /// </summary>
-    public static string? Condition(string query)
+    public static string? Condition(string query, int minLength = MinQueryLength)
     {
-        if (query.Trim().Length < MinQueryLength) return null;
+        if (query.Trim().Length < Math.Max(1, minLength)) return null;
         var words = Words(query);
         return words.Count == 0 ? null : string.Join(" AND ", words.Select(w => $"\"{w}*\""));
     }
@@ -76,13 +83,55 @@ public static partial class OutlookMail
 
     /// <summary>
     /// The index query for the <paramref name="top"/> newest emails matching <paramref name="condition"/> (see
-    /// <see cref="Condition"/>), anywhere in them: subject, sender or body. Attachments are left out; they're
-    /// "document" items, not "email" ones.
+    /// <see cref="Condition"/>), anywhere in them: subject, sender or body; every email if it's null. With
+    /// <paramref name="filters"/>, only the emails from (or to) each one's person: from Abena and to Kofi. Attachments
+    /// are left out; they're "document" items, not "email" ones.
     /// </summary>
-    public static string Sql(string condition, int top) =>
-        $"SELECT TOP {top} {string.Join(", ", Columns)} " +
-        $"FROM SystemIndex WHERE SCOPE='{Scope}' AND System.Kind = 'email' AND CONTAINS(*, '{condition}') " +
-        "ORDER BY System.Message.DateReceived DESC";
+    public static string Sql(string? condition, int top, IReadOnlyList<MailFilter>? filters = null) =>
+        Select(Columns, top, condition, filters);
+
+    /// <summary>What the people query (<see cref="PeopleSql"/>) reads of each email, in this order (see <see cref="PeopleColumn"/>).</summary>
+    public static readonly string[] PeopleColumns =
+    [
+        "System.Message.FromName", "System.Message.FromAddress", "System.Message.ToName", "System.Message.ToAddress",
+        "System.Message.CcName", "System.Message.CcAddress", "System.Message.DateReceived",
+    ];
+
+    /// <summary>Where each of <see cref="PeopleColumns"/> is in a row the people query returns.</summary>
+    public enum PeopleColumn { FromName, FromAddress, ToName, ToAddress, CcName, CcAddress, Received }
+
+    /// <summary>
+    /// The index query for who sent and received the <paramref name="top"/> newest emails whose
+    /// <paramref name="role"/>'s names or addresses match <paramref name="condition"/> (for "from:", the senders'; for
+    /// "to:", the recipients', Cc included), or the newest of all if it's null: the people of <see cref="OutlookPeople"/>.
+    /// Only those columns are searched, so a name found in an email's text doesn't crowd out the people who have it.
+    /// Among the emails <paramref name="filters"/> already keep: after "From Abena", "to:" finds whom she wrote to.
+    /// </summary>
+    public static string PeopleSql(string? condition, MailRole role, int top, IReadOnlyList<MailFilter>? filters = null)
+    {
+        var columns = role == MailRole.From
+            ? new[] { "System.Message.FromName", "System.Message.FromAddress" }
+            : ["System.Message.ToName", "System.Message.ToAddress", "System.Message.CcName", "System.Message.CcAddress"];
+        var where = condition is null ? null : "(" + string.Join(" OR ", columns.Select(c => $"CONTAINS({c}, '{condition}')")) + ")";
+        return Select(PeopleColumns, top, null, filters, where);
+    }
+
+    private static string Select(string[] columns, int top, string? condition, IReadOnlyList<MailFilter>? filters, string? more = null)
+    {
+        var where = new StringBuilder($"SCOPE='{Scope}' AND System.Kind = 'email'");
+        if (condition is not null) where.Append($" AND CONTAINS(*, '{condition}')");
+        if (more is not null) where.Append($" AND {more}");
+        foreach (var filter in filters ?? [])
+        {
+            // Quotes doubled, as SQL escapes them; an address can have one ("o'neil@…"). The index compares
+            // addresses ignoring case, and a list (the recipients) by each of its values.
+            var address = filter.Address.Replace("'", "''", StringComparison.Ordinal);
+            where.Append(filter.Role == MailRole.From
+                ? $" AND System.Message.FromAddress = '{address}'"
+                : $" AND (System.Message.ToAddress = '{address}' OR System.Message.CcAddress = '{address}')");
+        }
+        return $"SELECT TOP {top} {string.Join(", ", columns)} FROM SystemIndex WHERE {where} ORDER BY System.Message.DateReceived DESC";
+    }
 
     /// <summary>What the query reads of each email, in this order (see <see cref="Column"/>).</summary>
     public static readonly string[] Columns =

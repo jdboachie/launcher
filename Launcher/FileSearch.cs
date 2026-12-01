@@ -103,6 +103,9 @@ internal sealed class FileSearch : IDisposable
         }, cancel);
     }
 
+    /// <summary>The documents opened most lately (Office's and Microsoft 365's), newest first.</summary>
+    public List<FileHit> Recent(int limit) => OfficeRecent.Newest(_recent, limit);
+
     /// <summary>
     /// Where a file is, for the second line of its row (see <see cref="FileLocation"/>). A document in the cloud is in
     /// the place Microsoft 365 names, if Home listed it, and on a SharePoint site named by its title, if Home listed

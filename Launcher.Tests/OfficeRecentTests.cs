@@ -98,4 +98,16 @@ public class OfficeRecentTests
     [InlineData(@"C:\u\a.docx", false)]
     [InlineData(@"\\server\share\a.docx", false)]
     public void WebAddressesAreToldFromPaths(string target, bool isWeb) => Assert.Equal(isWeb, OfficeRecent.IsWeb(target));
+
+    [Fact]
+    public void TheNewestDocumentsComeFirst()
+    {
+        var newest = OfficeRecent.Newest(
+        [
+            new RecentDocument("Old.docx", @"C:\Old.docx", false, Now.AddDays(-3)),
+            new RecentDocument("New.docx", @"C:\New.docx", false, Now),
+            new RecentDocument("Mid.docx", @"C:\Mid.docx", false, Now.AddDays(-1)),
+        ], 2);
+        Assert.Equal(["New.docx", "Mid.docx"], newest.Select(h => h.Name));
+    }
 }

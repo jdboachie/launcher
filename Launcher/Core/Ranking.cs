@@ -8,6 +8,7 @@ public enum EntryKind
     Folder,
     Setting,
     Mail,
+    Person,
 }
 
 /// <summary>

@@ -64,6 +64,79 @@ public class OutlookMailTests
         Assert.Contains("CONTAINS(*, '\"bonus*\"')", sql);
     }
 
+    [Fact]
+    public void InAModeOneLetterIsSearched() => Assert.Equal("\"b*\"", OutlookMail.Condition("b", minLength: 1));
+
+    [Fact]
+    public void WithNothingTypedEveryEmailIsAskedFor()
+    {
+        var sql = OutlookMail.Sql(null, 40);
+        Assert.DoesNotContain("CONTAINS", sql);
+        Assert.Contains("ORDER BY System.Message.DateReceived DESC", sql);
+    }
+
+    [Fact]
+    public void AFromFilterKeepsTheEmailsFromThem()
+    {
+        var sql = OutlookMail.Sql("\"bonus*\"", 40, [new MailFilter(MailRole.From, "Ann O'Neil", "o'neil@contoso.com")]);
+        Assert.Contains("CONTAINS(*, '\"bonus*\"')", sql);
+        Assert.Contains(" AND System.Message.FromAddress = 'o''neil@contoso.com'", sql);
+        Assert.DoesNotContain("ToAddress =", sql);
+    }
+
+    [Fact]
+    public void AToFilterKeepsTheEmailsToThemOrCopiedToThem()
+    {
+        var sql = OutlookMail.Sql(null, 40, [new MailFilter(MailRole.To, "Kofi", "kofi@contoso.com")]);
+        Assert.Contains(" AND (System.Message.ToAddress = 'kofi@contoso.com' OR System.Message.CcAddress = 'kofi@contoso.com')", sql);
+        Assert.DoesNotContain("FromAddress =", sql);
+    }
+
+    [Fact]
+    public void FiltersChainedKeepTheEmailsEveryOneKeeps()
+    {
+        var sql = OutlookMail.Sql(null, 40,
+            [new MailFilter(MailRole.To, "Kofi", "kofi@contoso.com"), new MailFilter(MailRole.From, "Abena", "abena@contoso.com")]);
+        Assert.Contains(" AND (System.Message.ToAddress = 'kofi@contoso.com' OR System.Message.CcAddress = 'kofi@contoso.com')", sql);
+        Assert.Contains(" AND System.Message.FromAddress = 'abena@contoso.com'", sql);
+    }
+
+    [Fact]
+    public void PeopleToPickAreAmongTheEmailsTheFiltersKeep()
+    {
+        var sql = OutlookMail.PeopleSql("\"ko*\"", MailRole.To, 300, [new MailFilter(MailRole.From, "Abena", "abena@contoso.com")]);
+        Assert.Contains("CONTAINS(System.Message.ToName, '\"ko*\"')", sql);
+        Assert.Contains(" AND System.Message.FromAddress = 'abena@contoso.com'", sql);
+    }
+
+    [Fact]
+    public void ThePeopleQueryAsksForWhoSentAndReceived()
+    {
+        var sql = OutlookMail.PeopleSql(null, MailRole.From, 300);
+        Assert.Contains("SELECT TOP 300 ", sql);
+        Assert.Contains("System.Message.ToAddress", sql);
+        Assert.Contains("System.Kind = 'email'", sql);
+        Assert.DoesNotContain("CONTAINS", sql);
+    }
+
+    [Fact]
+    public void PeopleToPickFromAreFoundByTheSendersNamesOrAddressesOnly()
+    {
+        var sql = OutlookMail.PeopleSql("\"ab*\"", MailRole.From, 300);
+        Assert.Contains("(CONTAINS(System.Message.FromName, '\"ab*\"') OR CONTAINS(System.Message.FromAddress, '\"ab*\"'))", sql);
+        Assert.DoesNotContain("CONTAINS(*", sql);
+        Assert.DoesNotContain("CONTAINS(System.Message.ToName", sql);
+    }
+
+    [Fact]
+    public void PeopleToPickToAreFoundByTheRecipientsNamesOrAddresses()
+    {
+        var sql = OutlookMail.PeopleSql("\"ab*\"", MailRole.To, 300);
+        Assert.Contains("CONTAINS(System.Message.ToName, '\"ab*\"')", sql);
+        Assert.Contains("CONTAINS(System.Message.CcAddress, '\"ab*\"')", sql);
+        Assert.DoesNotContain("CONTAINS(System.Message.FromName", sql);
+    }
+
     private static double Score(string query, string subject, string from = "", string to = "", DateTime? received = null, bool flagged = false) =>
         OutlookMail.Score(query, subject, from, to, received ?? Now, flagged, Now);
 
