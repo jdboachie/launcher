@@ -173,6 +173,7 @@ public sealed partial class MainWindow : Window
             if (_open) UpdateRunning();
         }));
         _ = LoadAccount();
+        _ = LoadPlaces();
         Root.ActualThemeChanged += (_, _) => RetintGlyphs();
         // Raised (off this thread) when the theme or a contrast theme changes; in a desktop app, it's the event that can be.
         _uiSettings.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(RetintGlyphs);
@@ -329,6 +330,7 @@ public sealed partial class MainWindow : Window
     {
         _quitting = true;
         _runningApps.Dispose();
+        _recycleBin?.Dispose();
         Close();
     }
 
@@ -550,6 +552,7 @@ public sealed partial class MainWindow : Window
         // Apps and commands, then Settings: sorting is stable, so an app keeps its place above a setting that scores the same.
         var apps = Ranking.Score(query, available, App.Usage, DateTime.Now).Select(m => (Row: _items[m.Entry.Id], m.Score))
             .Concat(SearchSettings(query))
+            .Concat(SearchPlaces(query))
             .OrderByDescending(m => m.Score)
             .ToList();
         var cancel = new CancellationTokenSource();
@@ -727,7 +730,9 @@ public sealed partial class MainWindow : Window
                     }
                     rows = query.Trim().Length == 0
                         ? await FileRows(files, files.Recent(MaxModeRows), cancel.Token)
-                        : (await FileRows(files, query, cancel.Token, MaxModeRows)).Select(m => m.Row).ToList();
+                        // File Explorer's places are folders too: This PC, the Recycle Bin.
+                        : SearchPlaces(query).Concat(await FileRows(files, query, cancel.Token, MaxModeRows))
+                            .OrderByDescending(m => m.Score).Select(m => m.Row).ToList();
                     break;
                 case SearchMode.Mail when _state.Picking is { } role:
                     var people = await MailSearch.People(query, role, _state.Filters, _me, cancel.Token);
@@ -1086,6 +1091,16 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (item.Entry.Kind == EntryKind.Place)
+        {
+            // In File Explorer, by its shell name ("shell:RecycleBinFolder").
+            App.RecordLaunch(item.Id);
+            HideLauncher();
+            var target = item.Id;
+            Run(() => FileSearch.Open(target).GetAwaiter().GetResult());
+            return;
+        }
+
         if (item.Entry.Kind == EntryKind.Setting)
         {
             if (!_settingRows.TryGetValue(item.Id, out var setting)) return;
@@ -1172,6 +1187,72 @@ public sealed partial class MainWindow : Window
     private void UpdateStartupCommand()
     {
         _startupCommand.Detail = App.Settings.StartWithWindows ? "On" : "Off";
+    }
+
+    // ---- File Explorer's places ----
+
+    /// <summary>File Explorer's places this PC has (see <see cref="SystemPlaces"/>), named in your language; none until read.</summary>
+    private IReadOnlyList<SystemPlace> _places = [];
+
+    /// <summary>Their rows, by shell name.</summary>
+    private readonly Dictionary<string, ResultItem> _placeRows = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Says when the Recycle Bin fills or empties, for its icon.</summary>
+    private RecycleBinWatcher? _recycleBin;
+
+    /// <summary>
+    /// Reads the places and makes their rows: the name File Explorer shows, its icon, and "File Explorer" on the right,
+    /// where an app says "Application".
+    /// </summary>
+    private async Task LoadPlaces()
+    {
+        try
+        {
+            var places = await ShellPlaces.Load();
+            await FileIcons.Ensure(places.Select(p => p.Target));
+            foreach (var place in places)
+            {
+                var row = new ResultItem(new AppEntry(place.Target, place.Name, EntryKind.Place), "\uE8B7", "File Explorer");
+                if (FileIcons.TryGet(place.Target) is { } icon) row.Icon = icon;
+                else FileIcons.FillWhenRead(row, place.Target);
+                _placeRows[place.Target] = row;
+            }
+            _places = places;
+            // The Recycle Bin's icon shows whether it's empty: read afresh now (it may have changed while the
+            // launcher wasn't running) and whenever the bin changes, never from a cache.
+            if (_placeRows.ContainsKey(RecycleBin.Target))
+            {
+                _recycleBin = new RecycleBinWatcher(() => DispatcherQueue.TryEnqueue(ReloadRecycleBinIcon));
+                ReloadRecycleBinIcon();
+            }
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+        }
+    }
+
+    private async void ReloadRecycleBinIcon()
+    {
+        try
+        {
+            if (await FileIcons.Reload(RecycleBin.Target) && _placeRows.TryGetValue(RecycleBin.Target, out var row)
+                && FileIcons.TryGet(RecycleBin.Target) is { } icon)
+                row.Icon = icon;
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+        }
+    }
+
+    /// <summary>The places that match, scored on the apps' scale, raised by use as apps are.</summary>
+    private IEnumerable<(ResultItem Row, double Score)> SearchPlaces(string query)
+    {
+        var now = DateTime.Now;
+        return SystemPlaces.Search(_places, query, target => App.Usage.Bonus(target, now))
+            .Where(h => _placeRows.ContainsKey(h.Place.Target))
+            .Select(h => (_placeRows[h.Place.Target], h.Score));
     }
 
     private async Task LoadAccount()

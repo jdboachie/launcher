@@ -9,6 +9,7 @@ public enum EntryKind
     Setting,
     Mail,
     Person,
+    Place,
 }
 
 /// <summary>

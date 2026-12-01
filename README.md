@@ -72,6 +72,13 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   drawn by GDI, which loads the font for the launcher alone, and are tinted in the text colour. Under its name, a
   page or setting says where in Settings it is (Night light: "Display in Settings\System"), as a file says its folder; Control Panel's items say
   "Control Panel" on the right, as apps say "Application".
+- **File Explorer's places**, which are neither apps nor files on disk: This PC, Recycle Bin, Network, Home, Gallery,
+  Libraries and Fonts (those this Windows has), named as File Explorer names them in your language. Found by name
+  ("bin", "pc") or by the words people use ("trash", "my computer", "quick access"; below a match by name), and in
+  another language by their English names too. They rank just below an app that matches as well, rise with use, and
+  are in files mode too. Each shows File Explorer's icon with "File Explorer" on the right; **Enter** opens it there.
+  The Recycle Bin's icon shows whether it's empty: it's read again whenever the bin changes (its folders on each drive
+  are watched), never on opening, so it's right when the launcher appears.
 - **Outlook's mail**, from three letters typed: the emails whose subject, sender or body has every word typed (each
   as the start of a word, as Outlook's search finds them), up to the 100 newest. It's classic Outlook's mail as
   Windows Search indexes it: Outlook keeps a copy of your mailbox on this PC and hands it to the index, so it's
@@ -209,7 +216,9 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `ShellIcons.cs` | Reads icons from the shell (from a path, or a file kind's without a file) and caches them on disk |
 | `GlyphIcons.cs` | Draws glyphs from an icon font that isn't installed (the Settings app's own) for the rows to show |
 | `AppIcons.cs` | Apps' icons, as Start shows them, and Control Panel's |
-| `FileIcons.cs` | Files' icons, prepared from the index ahead of searches |
+| `FileIcons.cs` | Files' icons, prepared from the index ahead of searches; one read again past the caches when it changes (`Reload`) |
+| `ShellPlaces.cs` | File Explorer's places this PC has, named as the shell names them in your language |
+| `RecycleBinWatcher.cs` | Says when the Recycle Bin changes (its folders watched, a burst said once), for its icon |
 | `FileThumbnails.cs` | Images' and videos' thumbnails, from Windows' thumbnail cache or made in the background |
 | `HotKey.cs` | The global shortcut, on its own thread: `RegisterHotKey`, or a keyboard hook for the Windows key on its own |
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
@@ -217,4 +226,4 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), File Explorer's places (`SystemPlaces`) and where the Recycle Bin keeps its files (`RecycleBin`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |

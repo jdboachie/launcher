@@ -26,8 +26,6 @@ something unrelated to what you're in the middle of.
 - **Synonyms for apps and commands.** Settings' pages are found by Windows' own keywords ("wifi" → Network &
   internet); apps and commands have none ("calculator" → Calculator works, "calc" → Calculator works, but "browser"
   finds nothing).
-- **System places by name.** This PC, Recycle Bin, Network, Quick access: shell folders that aren't apps or files
-  on disk, so the launcher can't find them now. Opened as File Explorer opens them (`shell:` names).
 
 ## Showing
 

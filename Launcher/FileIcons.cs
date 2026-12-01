@@ -72,6 +72,18 @@ internal static class FileIcons
         }
     }
 
+    /// <summary>
+    /// Reads <paramref name="key"/>'s icon from the shell again, past both caches, for an icon that's changed (the
+    /// Recycle Bin's, as it fills or empties). True if it was read; then <see cref="TryGet"/> gives the new one.
+    /// </summary>
+    public static Task<bool> Reload(string key) => Fetcher.Run(() =>
+    {
+        if (Read(key) is not { } pixels) return false;
+        ShellIcons.WriteCache(CachePath(key), pixels);
+        Ready[key] = pixels;
+        return true;
+    });
+
     /// <summary>Gives <paramref name="row"/> its icon once a read <see cref="Ensure"/> stopped waiting for is done.</summary>
     public static async void FillWhenRead(ResultItem row, string key)
     {
