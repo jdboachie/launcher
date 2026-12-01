@@ -31,8 +31,6 @@ something unrelated to what you're in the middle of.
 
 - **Recent searches, with nothing typed.** Windows Search's home now leads with them. Here the empty search lists
   your most-used apps; recent searches (what you typed, then picked) could head that list.
-- **More to tell similar files apart.** When names clash, a detail on the right: when it changed, or its size. A
-  preview of a document or photo is Windows' plan; the launcher already shows images' and videos' thumbnails.
 
 Source for the Windows Search items: the Windows Insider posts of 2026-07-13 ("Improving Windows Search Box, with
 less clutter and more control") and 2026-10-07 ("From searching to doing").
