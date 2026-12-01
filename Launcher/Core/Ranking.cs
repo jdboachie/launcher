@@ -38,14 +38,21 @@ public static class Ranking
         return Score(query, entries, usage, now).Select(m => m.Entry).ToList();
     }
 
-    /// <summary>The matches for a typed query, best first, with the scores they were ranked by (to rank files among them).</summary>
-    public static List<(AppEntry Entry, double Score)> Score(string query, IReadOnlyList<AppEntry> entries, UsageBook usage, DateTime now) =>
-        entries
-            .Select(e => (Entry: e, Score: Matcher.Score(query, e.Name)))
+    /// <summary>
+    /// The matches for a typed query, best first, with the scores they were ranked by (to rank files among them).
+    /// Names found with a typo are left out when any is found as typed: "paint" finds Paint, not PowerPoint too.
+    /// </summary>
+    public static List<(AppEntry Entry, double Score)> Score(string query, IReadOnlyList<AppEntry> entries, UsageBook usage, DateTime now)
+    {
+        var matches = entries.Select(e => (Entry: e, Score: Matcher.Score(query, e.Name, forgiveTypos: false))).ToList();
+        if (!matches.Any(m => Matcher.IsAsTyped(m.Score)))
+            matches = matches.Select(m => m.Score > 0 ? m : (m.Entry, Matcher.Score(query, m.Entry.Name))).ToList();
+        return matches
             .Where(m => m.Score > 0)
             .Select(m => (m.Entry, Score: m.Score + usage.Bonus(m.Entry.Id, now) - (m.Entry.Kind == EntryKind.Command ? 5 : 0)))
             .OrderByDescending(m => m.Score)
             .ThenBy(m => m.Entry.Name.Length)
             .ThenBy(m => m.Entry.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+    }
 }

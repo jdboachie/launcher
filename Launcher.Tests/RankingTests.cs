@@ -47,4 +47,29 @@ public class RankingTests
         for (var i = 0; i < 20; i++) usage.Record("chrome", Now);
         Assert.Equal("Google Chrome", Ranking.Rank("c", Apps, usage, Now)[0].Name);
     }
+
+    private static readonly AppEntry[] Office =
+    [
+        new("paint", "Paint"),
+        new("powerpoint", "PowerPoint"),
+        new("teams", "Microsoft Teams"),
+        new("temp", "Core Temp"),
+    ];
+
+    [Fact]
+    public void A_name_typed_with_a_typo_is_found() =>
+        Assert.Equal(["Microsoft Teams"], Names(Ranking.Rank("teasm", Office, new UsageBook(), Now)));
+
+    [Fact]
+    public void Typos_arent_offered_beside_a_name_found_as_typed() =>
+        Assert.Equal(["Paint"], Names(Ranking.Rank("paint", Office, new UsageBook(), Now)));
+
+    [Fact]
+    public void Letters_in_order_are_a_guess_too_so_typos_are_still_offered_beside_them() =>
+        Assert.Equal(["Tea Smart", "Microsoft Teams"], Names(Ranking.Rank("teasm", [new("tea", "Tea Smart"), .. Office], new UsageBook(), Now)));
+
+    [Fact]
+    public void A_close_typo_ranks_above_letters_scattered_across_a_name() =>
+        Assert.Equal(["Microsoft Teams", "Intel® Graphics Command Center"],
+            Names(Ranking.Rank("teasm", [new("intel", "Intel® Graphics Command Center"), .. Office], new UsageBook(), Now)));
 }

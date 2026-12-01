@@ -11,7 +11,12 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 - Lists every app in Start's **All apps**, desktop and Store apps alike (read from `shell:AppsFolder`),
   minus uninstallers and help files.
 - Type to filter. Matching ranks exact, then prefix, then a word's prefix ("code"), every typed word
-  ("studio code"), initials ("vsc", "ps" for PowerShell), substring, then letters in order ("ntpd").
+  ("studio code"), initials ("vsc", "ps" for PowerShell), then substring. Below those come guesses at what was
+  meant, ranked together by how far the name is from what was typed: letters in order ("ntpd" → Notepad), best
+  when they're close together or start words, and a name typed with a letter wrong, an extra one or two swapped
+  ("outlpok", "otulook" → Outlook; one typo from four letters typed, two from eight, the first letter right). So
+  "teasm" lists Microsoft Teams above Intel® Graphics Command Center, whose t, e, a, s, m are scattered across
+  three words. Typos are offered only when nothing is found as typed: "paint" finds Paint, not PowerPoint too.
   Apps you open often and recently rise; with nothing typed, they're listed first, then everything A–Z.
 - **↑/↓** (or Ctrl+N/P, Ctrl+J/K) move, PgUp/PgDn jump, **Enter** opens, Esc clears and then hides. Hold
   **Ctrl** and the end of the search field says what Ctrl+Enter does to the selected row ("Show in folder" for a

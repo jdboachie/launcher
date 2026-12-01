@@ -19,10 +19,6 @@ something unrelated to what you're in the middle of.
 
 ## Finding
 
-- **Forgive typos in names.** Letters in order already find a name with letters dropped ("ntpd", "utlook"); add a
-  wrong letter or an extra one ("outlok", "outllook"), as Windows Search now does for apps. A score below the
-  current ones in `Matcher` (an edit distance of one or two, on names of some length), so it never outranks a real
-  match. Test-first.
 - **Synonyms for apps and commands.** Settings' pages are found by Windows' own keywords ("wifi" → Network &
   internet); apps and commands have none ("calculator" → Calculator works, "calc" → Calculator works, but "browser"
   finds nothing).
