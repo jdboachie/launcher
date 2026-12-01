@@ -59,6 +59,18 @@ How the launcher looks and behaves. These rules come from the owner's correction
 
 ## Interaction
 
+- **A search mode (`mail:`, `files:`, …) shows as a badge leading the search field, as Spotlight's filters do: the mode's glyph and name. Mail's filters follow it as tokens, as Mail on the Mac shows them: the side ("From", `TextFillColorSecondaryBrush`) then the person (primary), with no punctuation. Badge and tokens are `TokenHeight` (32px) tall within the 56px search row, on a `RowSelectedBrush` fill with CornerRadius 4. The field's placeholder says what's searched ("Search mail"), and the list holds only that kind.**
+  Why: the badge and the kind of results are how the owner asked a mode to be evident; taller badges read as controls without making the search row taller.
+  <!-- 2026-11-30: "when you type "mail:" it switches to mail mode (evidenced by a badge (mimic spotlight) and the nature of results)"; "can we make the badges taller (without affecting the height of the search area)" -->
+
+- **A filter that takes a value is typed into its token: after `from:`, the field is the "From" token, at the tokens' 16px, as wide as what's typed (or its placeholder), until a person is picked.**
+  Why: the value belongs to the filter, so it's typed where the filter is.
+  <!-- 2026-11-30: "when you're typing the from: for the filter (or any filter for that matter that requires a value), you should be typing into the badge" -->
+
+- **A row offers only what fits what you're doing. While picking a person for a filter, Enter and Ctrl+Enter both pick them; actions on a person, such as writing them an email, belong elsewhere (see ROADMAP.md).**
+  Why: "we're filtering.. but then its giving me an option to send the person a new email".
+  <!-- 2026-11-30: the Ctrl hint said "New email" on a person while picking a from: filter -->
+
 - **Rows ignore the pointer until it moves after the list changes.** A pointer resting over the list must not highlight a row when the results change under it. Moving the pointer, clicking or scrolling re-enables hover.
   Why: Raycast and Spotlight work this way. Without it, typing makes the highlight jump to wherever the mouse happens to sit.
   <!-- 2026-11-30: "fix the second thing" (rows highlighted under a still pointer) -->

@@ -292,6 +292,61 @@ opens what you saw there, never an email that may no longer match. If you had mo
 Enter on an email row (`EntryKind.Mail`, ID `mail:<EntryID>`) hides the launcher and opens the email. Ctrl+Enter
 does the same; there's no second action for emails.
 
+## Mail mode, and filtering by person
+
+Typing `mail:` (or `email:`, `emails:`) puts the search in mail mode (`SearchModes.Parse`, `SearchState`, shown by
+`MainWindow.Show`): a badge leads the field, and only emails are listed, up to 50.
+
+- From **one letter** typed (`Condition(query, minLength: 1)`), and the **newest emails** before anything's typed
+  (`Sql(null, …)`: no `CONTAINS`).
+- The last search's rows stay until the new ones come in; with nothing else in the list, no holdover is needed.
+- No web search row when nothing matches.
+
+### `from:` and `to:`
+
+Typing `from:` or `to:` (at the start of the field, from any mode) goes to mail and starts a filter, as Mail on the
+Mac takes them. The field becomes the filter's token ("From ▌"): what's typed goes into it, and the list is the people
+to pick from. **Enter** (or Ctrl+Enter) on one makes the filter, "From Abena Mensah", and the field is the search
+again, among only their emails. A filter's SQL (`Sql(…, filters)`):
+
+| Filter | Condition |
+|---|---|
+| From | `System.Message.FromAddress = 'abena@contoso.com'` |
+| To | `(System.Message.ToAddress = '…' OR System.Message.CcAddress = '…')` |
+
+The index compares addresses ignoring case, and a list (the recipients) by each of its values; quotes in an address
+are doubled. `from:` and `to:` chain in either order, one of each (a second `from:` replaces the first), and the
+conditions are ANDed: from Abena to Kofi. `mail:` typed in mail keeps the filters; another mode drops them.
+**Backspace** in an empty field takes off the token being typed into, then the last filter, then the mode
+(`SearchState.Back`); **Escape** leaves the mode, filters and all.
+
+### The people to pick from
+
+Windows keeps no list of Outlook's people that another program can read (the address book and Outlook's own people
+cache are open only to code inside Outlook, and the Office people cache has no photos and a relevance of 0 for
+everyone), so they're **gathered from mail** (`MailSearch.People`, `OutlookPeople.Gather`):
+
+1. `PeopleSql` reads who sent and received the 300 newest emails whose names or addresses **on the filter's side**
+   match what's typed: for `from:`, `CONTAINS` on `FromName` or `FromAddress`; for `to:`, on `ToName`, `ToAddress`,
+   `CcName` or `CcAddress`. Only those columns, so a name in an email's text doesn't crowd out the people who have
+   it. Among the emails the other filter keeps: after "From Abena", `to:` lists whom she wrote to.
+2. With one letter (or none), the index takes seconds to search those columns, so the 300 newest emails' people are
+   read instead and filtered here (`PeopleQueryMinLength`, 2).
+3. Names and addresses are paired by position, keyed by address (case ignored), on the filter's side only. An email
+   counts once per person. An address without `@` (an Exchange internal one, `/O=EXCHANGELABS/…`) is dropped. You
+   (your email, from `Account`) are on nearly every email, so you're left out until a word's typed (`from:jude`, for
+   what you sent).
+4. A person is kept if every word typed starts a word of their name (best) or of their name or address; then the
+   most emails first, then the most lately. Each one's name is the newest email's.
+5. An address typed in full is offered even if it isn't on a recent email.
+
+A person's row is their name, with their address on the right, and Outlook's icon. There's no second action:
+picking is all a row does while you're filtering (writing someone an email is on ROADMAP.md).
+
+Measured on the PC this was written on, from two letters: 40–110 ms (senders or recipients); with one letter, the
+newest 300 emails' people, 160 ms (searching the columns took 1–3 s); a filter's emails, 25 ms (6 s the first time
+after the index service starts).
+
 ## Threads, failures and performance
 
 | What | Where | Why |
@@ -361,17 +416,20 @@ while (-not $r.EOF) { "$($r.Fields.Item(1).Value)  $($r.Fields.Item(0).Value)"; 
 
 | File | What it does |
 |---|---|
-| `Launcher/Core/OutlookMail.cs` | UI-free logic: `MailHit`; the ID from an address (`EntryIdOf`); the condition and query (`Condition`, `Sql`, `Columns`, `Column`); ranking (`Score`) and one row per conversation (`BestOfEachConversation`); text from the index, a sender list joined and the preview on one line (`Text`, `Preview`); the date as shown (`When`) |
-| `Launcher/MailSearch.cs` | Reads the index over OLE DB on its own thread; finds Outlook's program for its icon (`OutlookPath`); opens an email through Outlook's automation |
+| `Launcher/Core/OutlookMail.cs` | UI-free logic: `MailHit`, `MailRole`, `MailFilter`; the ID from an address (`EntryIdOf`); the condition and query (`Condition`, `Sql` with filters, `Columns`, `Column`, and the people's `PeopleSql`, `PeopleColumns`, `PeopleColumn`); ranking (`Score`) and one row per conversation (`BestOfEachConversation`); text from the index, a sender list joined and the preview on one line (`Text`, `Preview`); the date as shown (`When`) |
+| `Launcher/MailSearch.cs` | Reads the index over OLE DB on its own thread (`Search`, `People`, `Query`); finds Outlook's program for its icon (`OutlookPath`); opens an email through Outlook's automation |
+| `Launcher/Core/OutlookPeople.cs` | `Person`, `MailPeople`, and `Gather`: the people on emails, on one side or both, found and ranked |
+| `Launcher/Core/SearchMode.cs`, `SearchState.cs` | Modes and filters typed (`SearchModes.Parse`: "mail:", "from:abe"), and the state they make: entering, picking, chaining, Backspace, the placeholder and what a screen reader hears |
+| `Launcher.Tests/OutlookPeopleTests.cs`, `SearchModeTests.cs`, `SearchStateTests.cs` | Gathering people by side, counting, naming, finding them, you once your name's typed; parsing modes and filters; every state change |
 | `Launcher/MainWindow.xaml.cs` | `Refresh` (mail as a third source, never above the top row once drawn), `MailRows` and `MailRow` (the rows), `Open` (Enter on an email), `MaxMail` (100) |
 | `Launcher/ResultItem.cs`, `MainWindow.xaml` | `Heading` (the bold sender, then the subject) and `Preview` (the second line) |
 | `Launcher/Core/Highlighted.cs` | Text with the words typed marked where they start a word (`Of`), and its pieces (`Pieces`) |
 | `Launcher/HighlightText.cs` | Draws a `Highlighted` into a TextBlock: the lead semibold, the marked words highlighted (`TextHighlighter`) |
 | `Launcher.Tests/HighlightedTests.cs` | Marking where a word starts and not inside one, every word everywhere, split as the search splits, the longer of two, the lead apart |
-| `Launcher/Core/Ranking.cs` | `EntryKind.Mail` |
+| `Launcher/Core/Ranking.cs` | `EntryKind.Mail`, `EntryKind.Person` (a person to pick) |
 | `Launcher/Core/SettingsFile.cs` | `SearchMail` |
 | `Launcher/Launcher.csproj` | `System.Data.OleDb` 10.0.0, for the OLE DB provider |
-| `Launcher.Tests/OutlookMailTests.cs` | Decoding IDs, including in nested folders, and rejecting attachments and other addresses; the condition keeping only letters and digits; the query's scope, kind and preview; ranking (words found across subject and sender together, the sender's address, recipients at half, words split as the index splits them, matching the start of a word, newest first however long the subject, how well it matches before age, no two ages tying, flagged as if today); one row per conversation; joining a sender list; the preview on one line and cut; the date in words, in day-first and month-first cultures |
+| `Launcher.Tests/OutlookMailTests.cs` | Decoding IDs, including in nested folders, and rejecting attachments and other addresses; the condition keeping only letters and digits; the query's scope, kind and preview; ranking (words found across subject and sender together, the sender's address, recipients at half, words split as the index splits them, matching the start of a word, newest first however long the subject, how well it matches before age, no two ages tying, flagged as if today); one row per conversation; joining a sender list; the preview on one line and cut; the date in words, in day-first and month-first cultures; in mail mode, one letter searched and every email with none; the From and To filters' conditions, chained; the people query by side, by name or address only, among the filters' emails |
 
 `OutlookMail` is compiled straight into the test project with the rest of `Core/`. `MailSearch` talks to Windows
 Search and Outlook, so it's tested by running it: on the PC this was written on, a one-word search found 23 emails

@@ -87,6 +87,20 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   automation (`GetItemFromID`), starting it if need be. New Outlook gives the index nothing, so its mail isn't
   found. All of it is in [docs/outlook-mail.md](docs/outlook-mail.md); see `SearchMail` below.
 - When nothing matches, **a web search** for what you typed (Google by default; see `WebSearch` below).
+- **Modes**, as Spotlight's filters: type a kind's name and a colon (`apps:`, `files:`, `mail:`, `settings:`; `app:`,
+  `file:`, `email:` and `setting:` work too) and only that kind is searched, shown by a badge leading the field
+  ("Mail") and said by the field ("Search mail"). Each lists something before anything's typed: every app, most used
+  first then A–Z; the documents you opened last; the newest emails; every Settings page, setting and Control Panel
+  item, most used first then A–Z. Mail and settings are searched from one letter. There's no web search in a mode.
+  **Backspace** in an empty field takes the badge off; **Escape** clears what's typed, then leaves the mode, then
+  closes; closing the launcher leaves it too.
+- **Mail by who it's from or to**, as Mail on the Mac filters it: type `from:` or `to:` (in any mode) and you type
+  into a token ("From ab"), which lists the people on your mail to pick from: for `from:` those who sent it, for `to:`
+  those it went to (Cc included), best match then most emails first, and an address typed in full. **Enter** picks
+  one ("From Abena Mensah"), and only their emails are listed and searched. `from:` and `to:` chain, in either
+  order, one of each: after "From Abena", `to:` lists whom her emails went to. You're among the people only once you
+  type your name (`from:jude`, for what you sent). **Backspace** in an empty field takes off the last token, then the
+  mode. See [docs/outlook-mail.md](docs/outlook-mail.md).
 - Single instance: starting it again shows the running one.
 
 ## Why it's fast
@@ -203,4 +217,4 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
-| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+| `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
