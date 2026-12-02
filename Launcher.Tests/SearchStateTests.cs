@@ -120,6 +120,7 @@ public class SearchStateTests
         Assert.Equal("Search files", Start.Enter(SearchMode.Files, null).Placeholder);
         Assert.Equal("Search mail", Start.Enter(SearchMode.Mail, null).Placeholder);
         Assert.Equal("Name or email address", Start.Enter(SearchMode.Mail, MailRole.To).Placeholder);
+        Assert.Equal("Run a program, folder, document or website", Start.Enter(SearchMode.Run, null).Placeholder);
     }
 
     [Fact]

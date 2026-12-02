@@ -28,6 +28,19 @@ public class LaunchFailureTests
         Assert.Equal("Couldn't open “Word”", LaunchFailure.Message("Word", error));
 
     [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ACommandThatIsntFoundSaysSoNotThatItMoved(int error) =>
+        Assert.Equal("Couldn't find “frobnicate”. Check the name and try again.", LaunchFailure.RunMessage("frobnicate", error));
+
+    [Fact]
+    public void ACommandFailingOtherwiseSaysWhatAnythingElseWould()
+    {
+        Assert.Equal("You don't have access to “\\\\server\\hr”", LaunchFailure.RunMessage(@"\\server\hr", 5));
+        Assert.Null(LaunchFailure.RunMessage("regedit", 1223));
+    }
+
+    [Theory]
     [InlineData(unchecked((int)0x80070002), 2)]
     [InlineData(unchecked((int)0x800704C7), 1223)]
     public void AWindowsErrorIsReadFromItsHResult(int hresult, int error) => Assert.Equal(error, LaunchFailure.ErrorOf(hresult));

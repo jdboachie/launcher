@@ -63,6 +63,13 @@ public sealed partial class MainWindow : Window
     private const string ShutDownId = "power:shutdown";
     private const string WebSearchId = "web:search";
     private const string ModePrefix = "mode:";
+    private const string RunPrefix = "run:";
+
+    /// <summary>Run's glyph: a command prompt, for a command, and on Run's badge, until Run's own icon is read.</summary>
+    private const string RunGlyph = "\uE756";
+
+    /// <summary>Windows' Run box's own icon, once read: on Run's badge, its offer, and commands without a program's icon.</summary>
+    private static ImageSource? _runIcon;
 
     private readonly HWND _hwnd;
     private readonly Dictionary<string, ResultItem> _items = new(StringComparer.OrdinalIgnoreCase);
@@ -178,8 +185,9 @@ public sealed partial class MainWindow : Window
         };
         Query.TextChanged += (_, _) =>
         {
-            // A mode's name and a colon ("mail:") puts the search in that mode; what follows is the search.
-            if (SearchModes.Parse(Query.Text) is { } typed && CanEnter(typed.Mode))
+            // A mode's name and a colon ("mail:") puts the search in that mode; what follows is the search. Not in
+            // Run, where it's part of a command ("file:///C:/notes.txt").
+            if (_state.Mode != SearchMode.Run && SearchModes.Parse(Query.Text) is { } typed && CanEnter(typed.Mode))
             {
                 // In mail, "from:" or "to:" adds to the filters there are, in any order; one of each, the newer
                 // taking the place of the older.
@@ -208,6 +216,12 @@ public sealed partial class MainWindow : Window
         }
         UpdatePowerOptions();
         Refresh();
+        AppIcons.LoadResource(RunBox.IconLocation, icon =>
+        {
+            _runIcon = icon;
+            _modeRows[ModePrefix + SearchModes.Shortcut(SearchMode.Run, null)].Row.Icon = icon;
+            ShowModeIcon();
+        });
         _runningApps = new RunningApps(snapshot => DispatcherQueue.TryEnqueue(() =>
         {
             _running = snapshot;
@@ -245,11 +259,29 @@ public sealed partial class MainWindow : Window
         else ShowLauncher();
     }
 
+    /// <summary>Whether the launcher was opened for Run (Win+R): then Escape closes it from Run, as it does Windows' Run box.</summary>
+    private bool _openedForRun;
+
+    /// <summary>
+    /// Opens the launcher in Run, in place of Windows' Run box (Win+R). Put in Run first, and shown once that's drawn,
+    /// so it opens in Run rather than on the everyday list that was drawn while it was closed.
+    /// </summary>
+    public void ShowRun()
+    {
+        var changed = _state.Mode != SearchMode.Run;
+        if (!_open) _openedForRun = true;
+        if (changed) Show(SearchState.Everything.Enter(SearchMode.Run, null), "");
+        ShowLauncher(redrawn: changed);
+    }
+
     /// <summary>
     /// Puts the launcher in front, centred on the monitor under the pointer. Between opens the window stays shown
-    /// but cloaked (see <see cref="Native.Cloak"/>), so its content is already rendered and appears with it.
+    /// but cloaked (see <see cref="Native.Cloak"/>), so its content is already rendered and appears with it; with
+    /// <paramref name="redrawn"/> (what it shows changed just now), it appears once that's drawn.
     /// </summary>
-    public void ShowLauncher()
+    public void ShowLauncher() => ShowLauncher(redrawn: false);
+
+    private void ShowLauncher(bool redrawn)
     {
         var foreground = PInvoke.GetForegroundWindow();
         if (foreground != _hwnd) _previous = foreground;
@@ -284,7 +316,7 @@ public sealed partial class MainWindow : Window
 
         // Changed running marks need a frame drawn before they show, like a window that hasn't rendered yet.
         var marksChanged = UpdateRunning();
-        if (_rendered && !marksChanged) Native.Cloak(_hwnd, false);
+        if (_rendered && !marksChanged && !redrawn) Native.Cloak(_hwnd, false);
         else UncloakOnceRendered();
         App.RefreshAppsIfStale();
         App.RefreshSettingsIfStale();
@@ -312,6 +344,7 @@ public sealed partial class MainWindow : Window
     {
         if (!_open) return;
         _open = false;
+        _openedForRun = false;
         EndCtrlHold();
         // Said while you were here; the next open starts clean.
         _launchFailure = null;
@@ -605,6 +638,7 @@ public sealed partial class MainWindow : Window
             .Concat(SearchPlaces(query))
             .OrderByDescending(m => m.Score)
             .ToList();
+        WithRun(apps, query);
         var cancel = new CancellationTokenSource();
         _search = cancel;
         var files = App.Files is { } index ? FileRows(index, query, cancel.Token) : null;
@@ -725,6 +759,7 @@ public sealed partial class MainWindow : Window
         SearchMode.Files => "\uE8B7",
         SearchMode.Mail => MailGlyph,
         SearchMode.Settings => SettingsGlyph,
+        SearchMode.Run => RunGlyph,
         _ => "",
     };
 
@@ -740,6 +775,7 @@ public sealed partial class MainWindow : Window
         _lastMail = null;
         ModeTokens.Visibility = state.Mode == SearchMode.All ? Visibility.Collapsed : Visibility.Visible;
         ModeGlyph.Glyph = ModeGlyphOf(state.Mode);
+        ShowModeIcon();
         ModeName.Text = SearchModes.Name(state.Mode);
         var filters = state.Filters;
         ShowToken(FilterToken1, FilterRole1, FilterName1, filters.Count > 0 ? filters[0] : null);
@@ -750,6 +786,15 @@ public sealed partial class MainWindow : Window
         // Setting the same text raises nothing, so the search is run here; otherwise the change runs it.
         if (Query.Text == text) Refresh();
         else Query.Text = text;
+    }
+
+    /// <summary>Run's badge shows Run's own icon, once it's read, in place of its glyph.</summary>
+    private void ShowModeIcon()
+    {
+        var icon = _state.Mode == SearchMode.Run ? _runIcon : null;
+        ModeIcon.Source = icon;
+        ModeIcon.Visibility = icon is null ? Visibility.Collapsed : Visibility.Visible;
+        ModeGlyph.Visibility = icon is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>A filter's token: its side ("From"), then its person; hidden for none.</summary>
@@ -831,6 +876,16 @@ public sealed partial class MainWindow : Window
                 case SearchMode.Mail:
                     var hits = await MailHits(query, cancel.Token, minLength: 0, _state.Filters);
                     rows = hits.Take(MaxModeRows).Select(h => MailRow(h, query)).ToList();
+                    break;
+                case SearchMode.Run:
+                    // What's typed, to run as it is; then the commands run lately that start with it, as Run's box
+                    // suggests them; with nothing typed, all of them.
+                    var typedCommand = query.Trim();
+                    rows = (typedCommand.Length > 0 ? [typedCommand] : new List<string>())
+                        .Concat(RunBox.History().Starting(query))
+                        .Take(MaxModeRows)
+                        .Select(RunRow)
+                        .ToList();
                     break;
                 default:
                     return;
@@ -1130,6 +1185,7 @@ public sealed partial class MainWindow : Window
     /// <summary>What Ctrl+Enter does for a row, if it does something other than Enter (see <see cref="Open"/>); else null.</summary>
     private static string? CtrlAction(ResultItem item) => item.Entry.Kind switch
     {
+        _ when IsRunRow(item) => "Run as administrator",
         EntryKind.App when item.IsRunning => "New window",
         EntryKind.File or EntryKind.Folder => OfficeRecent.IsWeb(item.Id) ? "Open folder in browser" : "Show in folder",
         _ => null,
@@ -1202,7 +1258,7 @@ public sealed partial class MainWindow : Window
             case VirtualKey.Escape:
                 // Clears what's typed, then leaves the mode, then closes.
                 if (Query.Text.Length > 0) Query.Text = "";
-                else if (_state.Mode != SearchMode.All) Show(SearchState.Everything, "");
+                else if (_state.Mode != SearchMode.All && !(_state.Mode == SearchMode.Run && _openedForRun)) Show(SearchState.Everything, "");
                 else HideLauncher();
                 break;
             case VirtualKey.Back when Query.Text.Length == 0 && !ctrl:
@@ -1260,6 +1316,15 @@ public sealed partial class MainWindow : Window
             HideLauncher();
             var entryId = item.Id[MailPrefix.Length..];
             Launch(item.Entry.Name, () => MailSearch.Open(entryId).GetAwaiter().GetResult());
+            return;
+        }
+
+        if (IsRunRow(item))
+        {
+            // As Windows' Run runs it; Ctrl+Enter (or Run's Ctrl+Shift+Enter) as administrator.
+            HideLauncher();
+            var command = item.Id[RunPrefix.Length..];
+            Launch(command, () => RunBox.Run(command, admin: newWindow), LaunchFailure.RunMessage);
             return;
         }
 
@@ -1361,8 +1426,9 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Opens what you picked off the UI thread. The launcher is out of the way by then, so a failure would look like
     /// nothing happening: it comes back to say so instead, or says so the next time it opens (see <see cref="LaunchFailure"/>).
+    /// A command run as Run does says what Run would (<paramref name="message"/>).
     /// </summary>
-    private void Launch(string name, Action action)
+    private void Launch(string name, Action action, Func<string, int?, string?>? message = null)
     {
         var started = DateTime.UtcNow;
         Task.Run(() =>
@@ -1374,9 +1440,9 @@ public sealed partial class MainWindow : Window
             catch (Exception e)
             {
                 App.Log(e);
-                if (LaunchFailure.Message(name, ErrorOf(e)) is not { } message) return;
+                if ((message ?? LaunchFailure.Message)(name, ErrorOf(e)) is not { } said) return;
                 var atOnce = LaunchFailure.ShowsAtOnce(DateTime.UtcNow - started);
-                DispatcherQueue.TryEnqueue(() => SayLaunchFailed(message, atOnce));
+                DispatcherQueue.TryEnqueue(() => SayLaunchFailed(said, atOnce));
             }
         });
     }
@@ -1405,6 +1471,48 @@ public sealed partial class MainWindow : Window
     private void UpdateStartupCommand()
     {
         _startupCommand.Detail = App.Settings.StartWithWindows ? "On" : "Off";
+    }
+
+    // ---- Run ----
+
+    private static bool IsRunRow(ResultItem item) => item.Entry.Kind == EntryKind.Command && item.Id.StartsWith(RunPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// A command's row: the command, as typed, with the icon of the program it runs if that's on the PATH or in App
+    /// Paths ("cmd /k dir" shows Command Prompt's); otherwise Run's own. Paths aren't looked at: one on the network
+    /// can take seconds to answer.
+    /// </summary>
+    private static ResultItem RunRow(string command)
+    {
+        var row = new ResultItem(new AppEntry(RunPrefix + command, command, EntryKind.Command), RunGlyph, "Run");
+        var first = RunBox.Expand(command).Split(' ', 2)[0];
+        if (RunBox.Targets.FindProgram(first) is not { } program)
+        {
+            row.Icon = _runIcon;
+            return row;
+        }
+        var icon = FileIconKey.For(program, FileAttributes.Normal);
+        if (FileIcons.TryGet(icon) is { } image) row.Icon = image;
+        else FileIcons.FillWhenRead(row, icon);
+        return row;
+    }
+
+    /// <summary>
+    /// Adds a row to run what's typed to everyday search's <paramref name="rows"/>, when Run would open it (see
+    /// <see cref="RunTargets.Offer"/>): first, when it's clearly a command; for a program's name, on its own
+    /// or with arguments ("regedit", "cmd /k dir"), only if nothing's found as typed, and then above the guesses.
+    /// </summary>
+    private static void WithRun(List<(ResultItem Row, double Score)> rows, string query)
+    {
+        switch (RunBox.Targets.Offer(RunBox.Expand(query)))
+        {
+            case RunOffer.Command:
+                rows.Insert(0, (RunRow(query.Trim()), Math.Max(rows.Count > 0 ? rows[0].Score : 0, Matcher.Exact) + 1));
+                break;
+            case RunOffer.Program when !rows.Any(r => r.Score > Matcher.Guess):
+                rows.Insert(0, (RunRow(query.Trim()), Matcher.Guess + 1));
+                break;
+        }
     }
 
     // ---- File Explorer's places ----

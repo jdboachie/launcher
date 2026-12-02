@@ -75,7 +75,8 @@ public partial class App : Application
         }
         else
         {
-            _hotKey = new HotKey(shortcut, () => queue.TryEnqueue(window.Toggle));
+            _hotKey = new HotKey(shortcut, () => queue.TryEnqueue(window.Toggle),
+                Settings.TakeOverWinR ? () => queue.TryEnqueue(window.ShowRun) : null);
             hotKeyReady = _hotKey.Start();
             if (!hotKeyReady)
                 window.Notice = shortcut.IsWinKey

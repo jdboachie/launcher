@@ -8,6 +8,9 @@ public enum SearchMode
     Files,
     Mail,
     Settings,
+
+    /// <summary>Not a search: what's typed is run, as Windows' Run box runs it (see <see cref="RunTargets"/>).</summary>
+    Run,
 }
 
 /// <summary>
@@ -25,6 +28,7 @@ public static class SearchModes
         ["mail"] = (SearchMode.Mail, null), ["email"] = (SearchMode.Mail, null), ["emails"] = (SearchMode.Mail, null),
         ["from"] = (SearchMode.Mail, MailRole.From), ["to"] = (SearchMode.Mail, MailRole.To),
         ["settings"] = (SearchMode.Settings, null), ["setting"] = (SearchMode.Settings, null),
+        ["run"] = (SearchMode.Run, null),
     };
 
     /// <summary>
@@ -46,6 +50,7 @@ public static class SearchModes
         SearchMode.Files => "Files",
         SearchMode.Mail => "Mail",
         SearchMode.Settings => "Settings",
+        SearchMode.Run => "Run",
         _ => "",
     };
 
@@ -68,6 +73,7 @@ public static class SearchModes
         (SearchMode.Mail, MailRole.From, "Search mail from someone"),
         (SearchMode.Mail, MailRole.To, "Search mail to someone"),
         (SearchMode.Settings, null, "Search settings"),
+        (SearchMode.Run, null, "Run a command"),
     ];
 
     /// <summary>The fewest letters that suggest a mode: one starts too many words ("m" isn't asking for mail).</summary>

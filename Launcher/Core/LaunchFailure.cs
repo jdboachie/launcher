@@ -27,6 +27,13 @@ public static class LaunchFailure
         _ => $"Couldn't open “{name}”",
     };
 
+    /// <summary>
+    /// What's said for a command typed in Run failing: one that isn't found was most likely mistyped, not
+    /// moved, as a file picked from the list would have been. Otherwise as <see cref="Message"/>.
+    /// </summary>
+    public static string? RunMessage(string command, int? error) =>
+        error is FileNotFound or PathNotFound ? $"Couldn't find “{command}”. Check the name and try again." : Message(command, error);
+
     /// <summary>The Windows error in an HRESULT made from one (facility 7, FACILITY_WIN32); null for any other.</summary>
     public static int? ErrorOf(int hresult) => (hresult & 0xFFFF0000) == 0x80070000 ? hresult & 0xFFFF : null;
 

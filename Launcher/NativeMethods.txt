@@ -125,6 +125,11 @@ GetDC
 ReleaseDC
 BITMAP
 
+// Icons kept in a program's resources (Run's, in imageres.dll)
+SHDefExtractIcon
+GetIconInfo
+DestroyIcon
+
 // Account and power
 NetGetAadJoinInformation
 NetFreeAadJoinInformation

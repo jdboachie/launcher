@@ -36,13 +36,14 @@ public class WinKeyTapTests
     private const VIRTUAL_KEY RightWin = VIRTUAL_KEY.VK_RWIN;
     private const VIRTUAL_KEY E = VIRTUAL_KEY.VK_E;
     private const VIRTUAL_KEY Shift = VIRTUAL_KEY.VK_SHIFT;
+    private const VIRTUAL_KEY R = VIRTUAL_KEY.VK_R;
 
     [Fact]
     public void TapOnItsOwn()
     {
         var tap = new WinKeyTap();
         tap.KeyDown(LeftWin);
-        Assert.True(tap.KeyUp(LeftWin));
+        Assert.Equal(KeyVerdict.Tap, tap.KeyUp(LeftWin));
     }
 
     [Fact]
@@ -52,7 +53,7 @@ public class WinKeyTapTests
         tap.KeyDown(RightWin);
         tap.KeyDown(RightWin);
         tap.KeyDown(RightWin);
-        Assert.True(tap.KeyUp(RightWin));
+        Assert.Equal(KeyVerdict.Tap, tap.KeyUp(RightWin));
     }
 
     [Fact]
@@ -61,8 +62,8 @@ public class WinKeyTapTests
         var tap = new WinKeyTap();
         tap.KeyDown(LeftWin);
         tap.KeyDown(E);
-        Assert.False(tap.KeyUp(E));
-        Assert.False(tap.KeyUp(LeftWin));
+        Assert.Equal(KeyVerdict.Pass, tap.KeyUp(E));
+        Assert.Equal(KeyVerdict.Pass, tap.KeyUp(LeftWin));
     }
 
     [Fact]
@@ -71,7 +72,7 @@ public class WinKeyTapTests
         var tap = new WinKeyTap();
         tap.KeyDown(Shift);
         tap.KeyDown(LeftWin);
-        Assert.True(tap.KeyUp(LeftWin));
+        Assert.Equal(KeyVerdict.Tap, tap.KeyUp(LeftWin));
     }
 
     [Fact]
@@ -82,11 +83,63 @@ public class WinKeyTapTests
         tap.KeyDown(E);
         tap.KeyUp(LeftWin);
         tap.KeyDown(LeftWin);
-        Assert.True(tap.KeyUp(LeftWin));
+        Assert.Equal(KeyVerdict.Tap, tap.KeyUp(LeftWin));
     }
 
     [Fact]
-    public void ReleaseWithoutPressIsNotATap() => Assert.False(new WinKeyTap().KeyUp(LeftWin));
+    public void ReleaseWithoutPressIsNotATap() => Assert.Equal(KeyVerdict.Pass, new WinKeyTap().KeyUp(LeftWin));
+    [Fact]
+    public void WinRIsTakenForRun()
+    {
+        var tap = new WinKeyTap(takeRun: true);
+        Assert.Equal(KeyVerdict.Pass, tap.KeyDown(LeftWin));
+        Assert.Equal(KeyVerdict.Run, tap.KeyDown(R));
+        Assert.Equal(KeyVerdict.Take, tap.KeyDown(R)); // held, it repeats: run once
+        Assert.Equal(KeyVerdict.Take, tap.KeyUp(R));
+        Assert.Equal(KeyVerdict.Pass, tap.KeyUp(LeftWin)); // a shortcut, not a tap
+    }
+
+    [Fact]
+    public void RLetGoAfterWinIsStillTaken()
+    {
+        var tap = new WinKeyTap(takeRun: true);
+        tap.KeyDown(RightWin);
+        tap.KeyDown(R);
+        Assert.Equal(KeyVerdict.Pass, tap.KeyUp(RightWin));
+        Assert.Equal(KeyVerdict.Take, tap.KeyUp(R));
+        Assert.Equal(KeyVerdict.Pass, tap.KeyDown(R));
+    }
+
+    [Fact]
+    public void WinRGivenBackGoesThroughToWindows()
+    {
+        var tap = new WinKeyTap(takeRun: true);
+        tap.KeyDown(LeftWin);
+        Assert.Equal(KeyVerdict.Run, tap.KeyDown(R));
+        tap.GiveBack();
+        Assert.Equal(KeyVerdict.Pass, tap.KeyDown(R));
+        Assert.Equal(KeyVerdict.Pass, tap.KeyUp(R));
+    }
+
+    [Fact]
+    public void WinRIsLeftToWindowsUnlessTaken()
+    {
+        var tap = new WinKeyTap();
+        tap.KeyDown(LeftWin);
+        Assert.Equal(KeyVerdict.Pass, tap.KeyDown(R));
+        Assert.Equal(KeyVerdict.Pass, tap.KeyUp(R));
+    }
+
+    [Fact]
+    public void RIsTakenOnlyRightAfterWin()
+    {
+        var tap = new WinKeyTap(takeRun: true);
+        Assert.Equal(KeyVerdict.Pass, tap.KeyDown(R));
+        tap.KeyUp(R);
+        tap.KeyDown(LeftWin);
+        tap.KeyDown(Shift);
+        Assert.Equal(KeyVerdict.Pass, tap.KeyDown(R)); // Win+Shift+R is another shortcut
+    }
 }
 
 public class PlacementTests

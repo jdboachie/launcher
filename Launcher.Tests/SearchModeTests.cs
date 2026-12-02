@@ -12,6 +12,7 @@ public class SearchModeTests
     [InlineData("file:", SearchMode.Files, "")]
     [InlineData("apps:word", SearchMode.Apps, "word")]
     [InlineData("settings:night", SearchMode.Settings, "night")]
+    [InlineData("run:cmd /k dir", SearchMode.Run, "cmd /k dir")]
     public void AModesNameAndAColonEntersIt(string text, SearchMode mode, string rest)
     {
         var parsed = SearchModes.Parse(text);
@@ -41,6 +42,7 @@ public class SearchModeTests
     [InlineData(SearchMode.Settings, null, "settings:")]
     [InlineData(SearchMode.Mail, MailRole.From, "from:")]
     [InlineData(SearchMode.Mail, MailRole.To, "to:")]
+    [InlineData(SearchMode.Run, null, "run:")]
     public void AModeIsTaughtByWhatYouTypeToEnterIt(SearchMode mode, MailRole? role, string shortcut)
     {
         Assert.Equal(shortcut, SearchModes.Shortcut(mode, role));
@@ -52,7 +54,7 @@ public class SearchModeTests
     [Fact]
     public void EveryModeAndFilterIsOffered() => Assert.Equal(
         [(SearchMode.Apps, null), (SearchMode.Files, null), (SearchMode.Mail, null), (SearchMode.Mail, MailRole.From),
-            (SearchMode.Mail, MailRole.To), (SearchMode.Settings, null)],
+            (SearchMode.Mail, MailRole.To), (SearchMode.Settings, null), (SearchMode.Run, null)],
         SearchModes.Offered.Select(o => (o.Mode, o.Role)));
 
     [Theory]
@@ -60,6 +62,7 @@ public class SearchModeTests
     [InlineData(SearchMode.Mail, MailRole.From, "Search mail from someone")]
     [InlineData(SearchMode.Mail, MailRole.To, "Search mail to someone")]
     [InlineData(SearchMode.Settings, null, "Search settings")]
+    [InlineData(SearchMode.Run, null, "Run a command")]
     public void AnOfferSaysWhatItSearches(SearchMode mode, MailRole? role, string name) =>
         Assert.Equal(name, SearchModes.Offered.Single(o => o.Mode == mode && o.Role == role).Name);
 
@@ -73,6 +76,7 @@ public class SearchModeTests
     [InlineData("set", SearchMode.Settings, null)]
     [InlineData("fr", SearchMode.Mail, MailRole.From)]
     [InlineData("to", SearchMode.Mail, MailRole.To)]
+    [InlineData("ru", SearchMode.Run, null)]
     public void TypingTheStartOfAModesNameSuggestsIt(string query, SearchMode mode, MailRole? role)
     {
         var suggested = Assert.Single(SearchModes.Suggest(query));
@@ -93,6 +97,7 @@ public class SearchModeTests
     [InlineData("  Search   MAIL ", "Search mail", "Search mail from someone", "Search mail to someone")]
     [InlineData("search mail f", "Search mail from someone")]
     [InlineData("search f", "Search files")]
+    [InlineData("run", "Run a command")]
     [InlineData("search", "Search apps", "Search files", "Search mail", "Search mail from someone", "Search mail to someone", "Search settings")]
     public void TypingAnOffersNameFindsIt(string query, params string[] names) =>
         Assert.Equal(names, SearchModes.Named(query).Select(o => o.Name));

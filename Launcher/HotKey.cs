@@ -8,7 +8,8 @@ namespace Launcher;
 /// <summary>
 /// A system-wide shortcut, on its own thread so it fires even while the UI thread is busy. Key combinations are
 /// registered with RegisterHotKey. The Windows key on its own can't be, so for it a low-level keyboard hook watches
-/// for a tap and opens the launcher in Start's place; Win+E, Win+L and the other shortcuts carry on as usual.
+/// for a tap and opens the launcher in Start's place; Win+E, Win+L and the other shortcuts carry on as usual. The same
+/// hook can take Win+R, which Windows keeps for its Run box, to open the launcher's Run in its place.
 /// </summary>
 internal sealed unsafe class HotKey : IDisposable
 {
@@ -26,17 +27,21 @@ internal sealed unsafe class HotKey : IDisposable
 
     private readonly Shortcut _shortcut;
     private readonly Action _pressed;
-    private readonly WinKeyTap _tap = new();
+    private readonly Action? _runPressed;
+    private readonly WinKeyTap _tap;
     private HOOKPROC? _hookProc; // Kept in a field: Windows calls it long after it's passed in.
     private HHOOK _hook;
     private Thread? _thread;
     private uint _threadId;
     private bool _ready;
 
-    public HotKey(Shortcut shortcut, Action pressed)
+    /// <param name="runPressed">Called for Win+R, which is then taken from Windows; null leaves Win+R to Windows.</param>
+    public HotKey(Shortcut shortcut, Action pressed, Action? runPressed = null)
     {
         _shortcut = shortcut;
         _pressed = pressed;
+        _runPressed = runPressed;
+        _tap = new WinKeyTap(takeRun: runPressed is not null);
     }
 
     /// <summary>False when the shortcut couldn't be set up, as when another app already holds it.</summary>
@@ -53,18 +58,20 @@ internal sealed unsafe class HotKey : IDisposable
     {
         _threadId = PInvoke.GetCurrentThreadId();
         PInvoke.PeekMessage(out _, HWND.Null, 0, 0, PEEK_MESSAGE_REMOVE_TYPE.PM_NOREMOVE);
-        if (_shortcut.IsWinKey)
+        if (_shortcut.IsWinKey || _runPressed is not null)
         {
             _hookProc = OnKey;
             _hook = PInvoke.SetWindowsHookEx(WINDOWS_HOOK_ID.WH_KEYBOARD_LL, _hookProc, (HINSTANCE)PInvoke.GetModuleHandle((string?)null).Value, 0);
-            _ready = !_hook.IsNull;
         }
-        else
-        {
-            _ready = PInvoke.RegisterHotKey(HWND.Null, Id, _shortcut.Modifiers | HOT_KEY_MODIFIERS.MOD_NOREPEAT, (uint)_shortcut.Key);
-        }
+        // Without the hook, Win+R is just left to Windows; the shortcut that opens the launcher is what has to work.
+        var registered = !_shortcut.IsWinKey && PInvoke.RegisterHotKey(HWND.Null, Id, _shortcut.Modifiers | HOT_KEY_MODIFIERS.MOD_NOREPEAT, (uint)_shortcut.Key);
+        _ready = _shortcut.IsWinKey ? !_hook.IsNull : registered;
         ready.Set();
-        if (!_ready) return;
+        if (!_ready)
+        {
+            if (!_hook.IsNull) PInvoke.UnhookWindowsHookEx(_hook);
+            return;
+        }
 
         // The hook is called through this loop, so it has to keep running, and each call has to be quick: Windows
         // drops a low-level hook that keeps keystrokes waiting.
@@ -76,7 +83,7 @@ internal sealed unsafe class HotKey : IDisposable
         finally
         {
             if (!_hook.IsNull) PInvoke.UnhookWindowsHookEx(_hook);
-            else PInvoke.UnregisterHotKey(HWND.Null, Id);
+            if (registered) PInvoke.UnregisterHotKey(HWND.Null, Id);
         }
     }
 
@@ -88,12 +95,12 @@ internal sealed unsafe class HotKey : IDisposable
             if (key->dwExtraInfo != SentByUs)
             {
                 var vk = (VIRTUAL_KEY)key->vkCode;
-                switch ((uint)message.Value)
+                var down = (uint)message.Value is PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN;
+                switch (down ? _tap.KeyDown(vk) : _tap.KeyUp(vk))
                 {
-                    case PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN:
-                        _tap.KeyDown(vk);
-                        break;
-                    case PInvoke.WM_KEYUP or PInvoke.WM_SYSKEYUP when _tap.KeyUp(vk):
+                    case KeyVerdict.Take:
+                        return (LRESULT)1;
+                    case KeyVerdict.Tap when _shortcut.IsWinKey:
                         // Hold this key-up back and send it again after the mask key, so Windows sees them in that
                         // order. If Windows won't take them (an admin app is in front), let it through: Start opens.
                         var extended = key->flags.HasFlag(KBDLLHOOKSTRUCT_FLAGS.LLKHF_EXTENDED);
@@ -105,6 +112,17 @@ internal sealed unsafe class HotKey : IDisposable
                             _pressed();
                             return (LRESULT)1;
                         }
+                        break;
+                    case KeyVerdict.Run:
+                        // R is kept from Windows, and the mask key pressed in its place, so letting go of Win doesn't
+                        // open Start either: Windows sees Win+mask, a shortcut. If Windows won't take the mask key
+                        // (an admin app is in front), Win+R goes through: Windows' Run box opens.
+                        if (Native.SendKeys(SentByUs, new Native.KeyEvent(MaskKey), new Native.KeyEvent(MaskKey, Up: true)))
+                        {
+                            _runPressed?.Invoke();
+                            return (LRESULT)1;
+                        }
+                        _tap.GiveBack();
                         break;
                 }
             }

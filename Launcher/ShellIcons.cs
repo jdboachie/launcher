@@ -7,6 +7,7 @@ using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.Storage.FileSystem;
 using Windows.Win32.System.Com;
 using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Launcher;
 
@@ -62,6 +63,36 @@ internal static class ShellIcons
         public void SetFindData(WIN32_FIND_DATAW* pfd) => _data = *pfd;
 
         public void GetFindData(WIN32_FIND_DATAW* pfd) => *pfd = _data;
+    }
+
+    /// <summary>
+    /// An icon kept in a program's resources, by where the registry says it is ("C:\Windows\System32\imageres.dll,-100":
+    /// the file, then the icon's index, or its ID if negative). Null if there's no such icon.
+    /// </summary>
+    public static IconPixels? ReadResource(string location)
+    {
+        var comma = location.LastIndexOf(',');
+        if (comma < 0 || !int.TryParse(location[(comma + 1)..], out var index)) return null;
+        var file = Environment.ExpandEnvironmentVariables(location[..comma].Trim().Trim('"'));
+        if (PInvoke.SHDefExtractIcon(file, index, 0, out HICON icon, out HICON small, (uint)(16 << 16 | Size)).Failed || icon.IsNull) return null;
+        PInvoke.DestroyIcon(small);
+        try
+        {
+            if (!PInvoke.GetIconInfo(icon, out var info)) return null;
+            try
+            {
+                return info.hbmColor.IsNull ? null : Pixels(info.hbmColor);
+            }
+            finally
+            {
+                if (!info.hbmColor.IsNull) PInvoke.DeleteObject(info.hbmColor);
+                if (!info.hbmMask.IsNull) PInvoke.DeleteObject(info.hbmMask);
+            }
+        }
+        finally
+        {
+            PInvoke.DestroyIcon(icon);
+        }
     }
 
     /// <summary>The icon of a shell item in hand, for one whose path the shell can't parse back (Control Panel's tasks).</summary>

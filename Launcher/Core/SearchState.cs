@@ -36,9 +36,10 @@ public sealed record SearchState(SearchMode Mode, MailRole? Picking, IReadOnlyLi
         : Filters.Count > 0 ? this with { Filters = Filters.Take(Filters.Count - 1).ToList() }
         : Everything;
 
-    /// <summary>What the empty field says is searched: "Search mail", or who's being picked for a filter.</summary>
+    /// <summary>What the empty field says is searched: "Search mail", or who's being picked for a filter; in Run, what's run.</summary>
     public string Placeholder =>
         Mode == SearchMode.All ? "Search apps, files and settings"
+        : Mode == SearchMode.Run ? "Run a program, folder, document or website"
         : Picking is not null ? "Name or email address"
         : $"Search {Lower(SearchModes.Name(Mode))}";
 

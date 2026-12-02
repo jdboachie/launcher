@@ -111,7 +111,7 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   found. All of it is in [docs/outlook-mail.md](docs/outlook-mail.md); see `SearchMail` below.
 - When nothing matches, **a web search** for what you typed (Google by default; see `WebSearch` below).
 - **Modes**, as Spotlight's filters: type a kind's name and a colon (`apps:`, `files:`, `mail:`, `settings:`; `app:`,
-  `file:`, `email:` and `setting:` work too) and only that kind is searched, shown by a badge leading the field
+  `file:`, `email:` and `setting:` work too; and `run:`, below) and only that kind is searched, shown by a badge leading the field
   ("Mail") and said by the field ("Search mail"). Typing the start of a mode's name ("ma", "fr") offers it as a row
   just below the top one ("Search mail", with `mail:` on its right to teach the shortcut); typing its name ("search
   mail") puts it at the top. Enter goes into it. Each lists something before anything's typed: every app, most used
@@ -126,6 +126,17 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   order, one of each: after "From Abena", `to:` lists whom her emails went to. You're among the people only once you
   type your name (`from:jude`, for what you sent). **Backspace** in an empty field takes off the last token, then the
   mode. See [docs/outlook-mail.md](docs/outlook-mail.md).
+- **Run**, in place of Windows' Run box: **Win+R** opens the launcher in Run (or type `run:`, or "run" and Enter),
+  and **Enter** runs what's typed as Run does: a program on the PATH or in App Paths, with arguments (`cmd /k dir`,
+  `excel`), a path or a folder in your home (`%temp%`, `\\server\share`, `Desktop`), an address (`shell:startup`,
+  `ms-settings:display`, `https://…`). Environment variables are expanded and it starts in your home folder, as in
+  Run. **Ctrl+Enter** (or Run's **Ctrl+Shift+Enter**) runs it as administrator. With nothing typed, Run lists the
+  commands run lately, and as you type, those that start with it; the list is Windows' own (`RunMRU`), so Run in the
+  launcher and Windows' Run box share it. In everyday search, what's clearly a command (a path, an address,
+  `services.msc`) gets a row to run it, first; a program's name, on its own or with arguments (`regedit`,
+  `cmd /k dir`), gets one only if nothing's found as typed, since it may start an app's name instead ("Store
+  Microsoft" is the Microsoft Store, though `store` is its alias). **Escape** closes Run when Win+R opened it. One that isn't
+  found says so ("Couldn't find “mstcs”. Check the name and try again."). See `TakeOverWinR` below.
 - Single instance: starting it again shows the running one.
 
 ## Why it's fast
@@ -185,6 +196,7 @@ Start Launcher with Windows command).
 ```json
 {
   "Hotkey": "Win",
+  "TakeOverWinR": true,
   "StartWithWindows": true,
   "FileSearch": {
     "Enabled": true,
@@ -208,6 +220,11 @@ rather than showing "No results", and the footer says "Searching mail…" while 
 `Hotkey` is `Win` for the Windows key on its own, or modifiers (Alt, Ctrl, Shift, Win) and a key (A–Z, 0–9,
 F1–F24, Space, Enter, Tab, `` ` ``), such as `Alt+Space`. Quit and start it again after changing it. If the
 shortcut is taken (PowerToys Run defaults to Alt+Space), the launcher opens at start and says so in its footer.
+
+`TakeOverWinR` has Win+R open the launcher's Run in place of Windows' Run box; `false` leaves Win+R to Windows.
+It works through the same keyboard hook as `Win` (below), whatever the `Hotkey`: R is kept from Windows and the
+unassigned key sent in its place, so letting go of Win doesn't open Start. While an app running as administrator is
+in front, Windows' Run box opens as usual. Quit and start the launcher again after changing it.
 
 `Win` works through a low-level keyboard hook, since `RegisterHotKey` can't take a key on its own: a tap of the
 key (down and up with nothing pressed in between) opens the launcher, and an unassigned key (0xE8) is sent
@@ -242,7 +259,8 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `ShellPlaces.cs` | File Explorer's places this PC has, named as the shell names them in your language |
 | `RecycleBinWatcher.cs` | Says when the Recycle Bin changes (its folders watched, a burst said once), for its icon |
 | `FileThumbnails.cs` | Images' and videos' thumbnails, from Windows' thumbnail cache or made in the background |
-| `HotKey.cs` | The global shortcut, on its own thread: `RegisterHotKey`, or a keyboard hook for the Windows key on its own |
+| `HotKey.cs` | The global shortcut, on its own thread: `RegisterHotKey`, or a keyboard hook for the Windows key on its own; the hook takes Win+R too |
+| `RunBox.cs` | Run: finds commands on the PATH (each folder's names read once a minute), in App Paths and among protocols, runs them, and reads and adds to Run's list (`RunMRU`) |
 | `ShellThread.cs` | A single-threaded apartment for shell COM calls |
 | `AcrylicBackdrop.cs` | Acrylic that's always drawn as active, so it never flashes solid |
 | `StartWithWindows.cs` | The launcher's line in the registry's `Run` key |
@@ -250,4 +268,4 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
 | `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names) and the other words apps and commands are found by (`AppWords`), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), ordering rows that arrive after the list was drawn
 (`LateRows`), what the list and footer say (`ResultsStatus`), what to say when something can't be opened
-(`LaunchFailure`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), File Explorer's places (`SystemPlaces`) and where the Recycle Bin keeps its files (`RecycleBin`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+(`LaunchFailure`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), File Explorer's places (`SystemPlaces`) and where the Recycle Bin keeps its files (`RecycleBin`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), Run's commands and list (`RunTargets`, `RunHistory`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |

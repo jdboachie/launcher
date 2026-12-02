@@ -7,6 +7,9 @@ public sealed class AppSettings
     /// <summary>The shortcut that opens the launcher: "Win" (the Windows key on its own, in place of Start), or one such as "Alt+Space".</summary>
     public string Hotkey { get; set; } = "Win";
 
+    /// <summary>Whether Win+R opens the launcher's Run in place of Windows' Run box.</summary>
+    public bool TakeOverWinR { get; set; } = true;
+
     public bool StartWithWindows { get; set; } = true;
 
     public FileSearchSettings FileSearch { get; set; } = new();

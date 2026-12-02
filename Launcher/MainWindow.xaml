@@ -43,6 +43,8 @@
                             Background="{ThemeResource RowSelectedBrush}"
                             BorderBrush="{ThemeResource RowSelectedOutlineBrush}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
+                            <!-- A mode's glyph; Run's own icon, as Windows' Run box has one. -->
+                            <Image x:Name="ModeIcon" Width="16" Height="16" VerticalAlignment="Center" Visibility="Collapsed" />
                             <FontIcon x:Name="ModeGlyph" FontSize="14" VerticalAlignment="Center" />
                             <TextBlock x:Name="ModeName" FontSize="16" VerticalAlignment="Center" />
                         </StackPanel>

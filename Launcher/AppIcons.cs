@@ -21,6 +21,13 @@ internal static class AppIcons
     /// <summary>Fills an app's icon (see <see cref="Load"/>).</summary>
     public static void Fill(ResultItem item) => Load(item.Id, AppIndex.ShellPath(item.Id), bitmap => item.Icon = bitmap);
 
+    /// <summary>
+    /// Reads an icon kept in a program's resources (<paramref name="location"/>, as the registry gives one:
+    /// "imageres.dll,-100") and hands it to <paramref name="show"/>, cached as an app's is.
+    /// </summary>
+    public static void LoadResource(string location, Action<WriteableBitmap> show) =>
+        Load(location, () => ShellIcons.ReadResource(location), show);
+
     /// <summary>Where the icon kept under <paramref name="key"/> is cached.</summary>
     public static string CacheFile(string key) => ShellIcons.CachePath(CacheFolder, key);
 
@@ -39,7 +46,10 @@ internal static class AppIcons
     /// the cache on disk (by <paramref name="key"/>) at once if it's there, and from the shell if it isn't or is over
     /// a week old. Call on the UI thread; the bitmap is made there.
     /// </summary>
-    private static async void Load(string key, string shellPath, Action<WriteableBitmap> show)
+    private static void Load(string key, string shellPath, Action<WriteableBitmap> show) =>
+        Load(key, () => ShellIcons.Read(shellPath), show);
+
+    private static async void Load(string key, Func<IconPixels?> read, Action<WriteableBitmap> show)
     {
         try
         {
@@ -48,12 +58,12 @@ internal static class AppIcons
             if (cached is not null) show(ToBitmap(cached));
             if (fresh) return;
 
-            var pixels = await ExtractOn(Workers[(uint)Interlocked.Increment(ref _next) % Workers.Length], shellPath, file);
+            var pixels = await ExtractOn(Workers[(uint)Interlocked.Increment(ref _next) % Workers.Length], read, file);
             if (pixels is null)
             {
                 // The shell sometimes fails an icon while other threads are reading theirs; try once more, later, on one thread.
                 await Task.Delay(RetryDelay);
-                pixels = await ExtractOn(Workers[0], shellPath, file);
+                pixels = await ExtractOn(Workers[0], read, file);
             }
             if (pixels is not null && (cached is null || !cached.Bgra.AsSpan().SequenceEqual(pixels.Bgra))) show(ToBitmap(pixels));
         }
@@ -62,13 +72,13 @@ internal static class AppIcons
         }
     }
 
-    private static Task<IconPixels?> ExtractOn(ShellThread worker, string shellPath, string file) => worker.Run(() =>
+    private static Task<IconPixels?> ExtractOn(ShellThread worker, Func<IconPixels?> read, string file) => worker.Run(() =>
     {
         try
         {
-            var read = ShellIcons.Read(shellPath);
-            if (read is not null) ShellIcons.WriteCache(file, read);
-            return read;
+            var pixels = read();
+            if (pixels is not null) ShellIcons.WriteCache(file, pixels);
+            return pixels;
         }
         catch (Exception e) when (e is COMException or ArgumentException)
         {
