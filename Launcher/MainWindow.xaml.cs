@@ -114,8 +114,14 @@ public sealed partial class MainWindow : Window
     /// <summary>Why the last search couldn't be done (Windows Search not answering), until the next one.</summary>
     private string? _searchFailure;
 
-    /// <summary>What you picked that couldn't be opened, said in the footer until the launcher next closes.</summary>
-    private string? _launchFailure;
+    /// <summary>
+    /// What you picked that couldn't be opened, and its row, which leads the list marked with why while the search
+    /// stays as it is (see <see cref="FailedLaunch"/>); until the launcher next closes.
+    /// </summary>
+    private (FailedLaunch Failure, ResultItem Row)? _failed;
+
+    /// <summary>The search the last pick was made in, to come back to if it fails.</summary>
+    private (SearchState State, string Query) _pickedFrom = (SearchState.Everything, "");
 
     /// <summary>The modes and filters offered as rows ("Search mail"), by id.</summary>
     private readonly Dictionary<string, (SearchMode Mode, MailRole? Role, ResultItem Row)> _modeRows = new(StringComparer.OrdinalIgnoreCase);
@@ -347,7 +353,7 @@ public sealed partial class MainWindow : Window
         _openedForRun = false;
         EndCtrlHold();
         // Said while you were here; the next open starts clean.
-        _launchFailure = null;
+        ClearFailure();
         Native.Cloak(_hwnd, true);
         foreach (var flyout in Menus) flyout.Hide();
         Query.CloseMenu();
@@ -1013,6 +1019,11 @@ public sealed partial class MainWindow : Window
     {
         var selected = keepSelection && Results.SelectedIndex > 0 ? Results.SelectedItem as ResultItem : null;
         if (_state.Mode == SearchMode.All) rows = WithModes(rows, query);
+        if (_failed is { } failed)
+        {
+            if (failed.Failure.Shows(_state, query)) rows = FailedLaunch.Lead(rows, failed.Row, r => r.Id, failed.Failure.Id);
+            else ClearFailure();
+        }
         if (rows.Count == 0 && offerWeb && HasApps && WebSearchRow(query) is { } web) rows = [web];
         Results.ItemsSource = rows;
         if (rows.Count > 0) Results.SelectedIndex = selected is not null && rows.IndexOf(selected) is >= 0 and var at ? at : 0;
@@ -1178,7 +1189,7 @@ public sealed partial class MainWindow : Window
     {
         // A failed search with rows shown (mail, among everything else) is said here; with none, in the list's place.
         var searchFailure = Results.Items.Count > 0 ? _searchFailure : null;
-        NoticeText.Text = ResultsStatus.Footer(_notice, _launchFailure ?? searchFailure, _busy, HasApps);
+        NoticeText.Text = ResultsStatus.Footer(_notice, searchFailure, _busy, HasApps);
         NoticeText.Visibility = NoticeText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1299,6 +1310,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void Open(ResultItem item, bool newWindow = false)
     {
+        _pickedFrom = (_state, Query.Text);
         App.RecordPick(Query.Text, item.Entry);
         if (item.Entry.Kind is EntryKind.File or EntryKind.Folder)
         {
@@ -1306,7 +1318,7 @@ public sealed partial class MainWindow : Window
             App.RecordLaunch(item.Id);
             HideLauncher();
             var path = item.Id;
-            Launch(item.Entry.Name, () => (newWindow ? FileSearch.Reveal(path) : FileSearch.Open(path)).GetAwaiter().GetResult());
+            Launch(item, item.Entry.Name, () => (newWindow ? FileSearch.Reveal(path) : FileSearch.Open(path)).GetAwaiter().GetResult());
             return;
         }
 
@@ -1315,7 +1327,7 @@ public sealed partial class MainWindow : Window
             // Not counted for ranking: an email is rarely opened twice, and they'd fill the usage book.
             HideLauncher();
             var entryId = item.Id[MailPrefix.Length..];
-            Launch(item.Entry.Name, () => MailSearch.Open(entryId).GetAwaiter().GetResult());
+            Launch(item, item.Entry.Name, () => MailSearch.Open(entryId).GetAwaiter().GetResult());
             return;
         }
 
@@ -1324,7 +1336,7 @@ public sealed partial class MainWindow : Window
             // As Windows' Run runs it; Ctrl+Enter (or Run's Ctrl+Shift+Enter) as administrator.
             HideLauncher();
             var command = item.Id[RunPrefix.Length..];
-            Launch(command, () => RunBox.Run(command, admin: newWindow), LaunchFailure.RunMessage);
+            Launch(item, command, () => RunBox.Run(command, admin: newWindow), LaunchFailure.RunMessage);
             return;
         }
 
@@ -1348,7 +1360,7 @@ public sealed partial class MainWindow : Window
             App.RecordLaunch(item.Id);
             HideLauncher();
             var target = item.Id;
-            Launch(item.Entry.Name, () => FileSearch.Open(target).GetAwaiter().GetResult());
+            Launch(item, item.Entry.Name, () => FileSearch.Open(target).GetAwaiter().GetResult());
             return;
         }
 
@@ -1357,7 +1369,7 @@ public sealed partial class MainWindow : Window
             if (!_settingRows.TryGetValue(item.Id, out var setting)) return;
             App.RecordLaunch(item.Id);
             HideLauncher();
-            Launch(item.Entry.Name, () => WindowsSettings.Open(setting.Entry));
+            Launch(item, item.Entry.Name, () => WindowsSettings.Open(setting.Entry));
             return;
         }
 
@@ -1407,7 +1419,7 @@ public sealed partial class MainWindow : Window
         {
             HideLauncher();
         }
-        Launch(item.Entry.Name, () => AppIndex.Launch(item.Id));
+        Launch(item, item.Entry.Name, () => AppIndex.Launch(item.Id));
     }
 
     private static void OpenSettingsFile()
@@ -1424,13 +1436,14 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Opens what you picked off the UI thread. The launcher is out of the way by then, so a failure would look like
-    /// nothing happening: it comes back to say so instead, or says so the next time it opens (see <see cref="LaunchFailure"/>).
-    /// A command run as Run does says what Run would (<paramref name="message"/>).
+    /// Opens what you picked (<paramref name="item"/>) off the UI thread. The launcher is out of the way by then, so a
+    /// failure would look like nothing happening: it comes back to say so on its row instead, or says so the next time
+    /// it opens (see <see cref="FailedLaunch"/>). A command run as Run does says what Run would (<paramref name="message"/>).
     /// </summary>
-    private void Launch(string name, Action action, Func<string, int?, string?>? message = null)
+    private void Launch(ResultItem item, string name, Action action, Func<string, int?, string?>? message = null)
     {
         var started = DateTime.UtcNow;
+        var pickedFrom = _pickedFrom;
         Task.Run(() =>
         {
             try
@@ -1442,18 +1455,38 @@ public sealed partial class MainWindow : Window
                 App.Log(e);
                 if ((message ?? LaunchFailure.Message)(name, ErrorOf(e)) is not { } said) return;
                 var atOnce = LaunchFailure.ShowsAtOnce(DateTime.UtcNow - started);
-                DispatcherQueue.TryEnqueue(() => SayLaunchFailed(said, atOnce));
+                DispatcherQueue.TryEnqueue(() => SayLaunchFailed(item, said, atOnce, pickedFrom));
             }
         });
     }
 
     private static int? ErrorOf(Exception e) => e is System.ComponentModel.Win32Exception win32 ? win32.NativeErrorCode : LaunchFailure.ErrorOf(e.HResult);
 
-    private void SayLaunchFailed(string message, bool atOnce)
+    /// <summary>
+    /// Marks <paramref name="item"/>'s row with why it couldn't be opened, and has it lead the list: back where it was
+    /// picked, with the launcher brought back to show it, if that was a moment ago; otherwise in the search that's
+    /// open, or the empty list the next time it opens.
+    /// </summary>
+    private void SayLaunchFailed(ResultItem item, string message, bool atOnce, (SearchState State, string Query) pickedFrom)
     {
-        _launchFailure = message;
-        if (!_open && atOnce) ShowLauncher();
-        UpdateFooter();
+        ClearFailure();
+        var failure = FailedLaunch.Of(item.Id, message, atOnce, _open, pickedFrom, (_state, Query.Text));
+        item.Error = message;
+        _failed = (failure, item);
+        if (_open || !atOnce)
+        {
+            // Listed again now: in front of you, or while closed, so the next open shows it drawn.
+            Refresh();
+            return;
+        }
+        Show(failure.State, failure.Query);
+        ShowLauncher(redrawn: true);
+    }
+
+    private void ClearFailure()
+    {
+        if (_failed is { } failed) failed.Row.Error = null;
+        _failed = null;
     }
 
     private static void Run(Action action) => Task.Run(() =>

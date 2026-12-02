@@ -1,8 +1,8 @@
 namespace Launcher;
 
 /// <summary>
-/// What to say when something picked in the launcher couldn't be opened. The launcher is already out of the way by
-/// then, so without this a failure would look like nothing happening.
+/// What to say when something picked in the launcher couldn't be opened, on its row (see <see cref="FailedLaunch"/>).
+/// The launcher is already out of the way by then, so without this a failure would look like nothing happening.
 /// </summary>
 public static class LaunchFailure
 {
@@ -15,7 +15,7 @@ public static class LaunchFailure
     private const int FileNotFound = 2, PathNotFound = 3, AccessDenied = 5, Cancelled = 1223, NoAssociation = 1155;
 
     /// <summary>
-    /// The footer's message for <paramref name="name"/> failing with Windows error <paramref name="error"/>; null for
+    /// What's said for <paramref name="name"/> failing with Windows error <paramref name="error"/>; null for
     /// a failure you chose (you cancelled the administrator prompt).
     /// </summary>
     public static string? Message(string name, int? error) => error switch

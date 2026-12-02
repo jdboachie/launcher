@@ -38,9 +38,12 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
 - The footer is Start's: your account picture (a menu headed by your name, email and organisation, then Account
   settings, Lock, Sign out), a ··· menu for the launcher (Launcher settings, Quit Launcher) and power (Sleep,
   Hibernate, Shut down, Restart; Sleep and Hibernate only while the PC supports them, checked each time it opens).
-  Between them, a notice when something needs saying, such as the shortcut being taken, or something you picked
-  that couldn't be opened ("“report.docx” has been moved or deleted"). If that happens within a few seconds of
-  picking it, the launcher comes back to say so; later than that, it says so the next time it opens.
+  Between them, a notice when something needs saying, such as the shortcut being taken.
+- Something you picked that couldn't be opened is said on its row, where you'll see it: the row leads the list,
+  selected, with a red mark on its icon, why under its name ("“report.docx” has been moved or deleted"), and
+  "Try again ↵" on its right. If that happens within a few seconds of picking it, the launcher comes back to the
+  search you picked it from, so a mistyped command is there to fix; later than that, it leads the empty list the
+  next time the launcher opens. Typing something else, or closing the launcher, clears it.
 - Built-in commands, found by typing: **Quit Launcher**, **Open Launcher settings**,
   **Start Launcher with Windows** (On/Off), and power: **Lock**, **Sleep**, **Hibernate** (each only where
   available) and **Shut down**, which asks first (Enter twice to shut down, Esc to back out).
@@ -136,7 +139,7 @@ WinUI 3 on .NET 10, unpackaged, with the Windows App SDK bundled.
   `services.msc`) gets a row to run it, first; a program's name, on its own or with arguments (`regedit`,
   `cmd /k dir`), gets one only if nothing's found as typed, since it may start an app's name instead ("Store
   Microsoft" is the Microsoft Store, though `store` is its alias). **Escape** closes Run when Win+R opened it. One that isn't
-  found says so ("Couldn't find “mstcs”. Check the name and try again."). See `TakeOverWinR` below.
+  found comes back on its row ("Couldn't find “mstcs”. Check the name and try again."). See `TakeOverWinR` below.
 - Single instance: starting it again shows the running one.
 
 ## Why it's fast
@@ -267,5 +270,5 @@ Windows doesn't let the launcher send that key, so Start opens as usual.
 | `Native.cs` | Win32 helpers: taking the foreground, topmost, cloaking, sending keys |
 | `NativeMethods.txt` | The Windows APIs used; [CsWin32](https://github.com/microsoft/CsWin32) generates their declarations at build time (`Windows.Win32.PInvoke`), so none are written by hand |
 | `Core/` | UI-free logic, tested in `Launcher.Tests`: matching (`Matcher`, and `FileMatch` for file names) and the other words apps and commands are found by (`AppWords`), the file index (`FileIndex`), what it covers (`FileScope`) and which icon a file shares (`FileIconKey`), where a file is (`FileLocation`), Office's recent documents (`OfficeRecent`), Outlook's mail in the index (`OutlookMail`) and the people on it (`OutlookPeople`), search modes and mail's filters (`SearchMode`, `SearchState`), ordering rows that arrive after the list was drawn
-(`LateRows`), what the list and footer say (`ResultsStatus`), what to say when something can't be opened
-(`LaunchFailure`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), File Explorer's places (`SystemPlaces`) and where the Recycle Bin keeps its files (`RecycleBin`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), Run's commands and list (`RunTargets`, `RunHistory`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
+(`LateRows`), what the list and footer say (`ResultsStatus`), what to say when something can't be opened,
+and where (`LaunchFailure`, `FailedLaunch`), where the search field's caret can go (`TextStops`), what to set apart for the words typed (`Highlighted`), Settings' pages and search (`SettingsPages`, `SettingsCatalog`), File Explorer's places (`SystemPlaces`) and where the Recycle Bin keeps its files (`RecycleBin`), the web search (`WebSearch`), which app a window belongs to (`AppWindowMatcher`), ranking (`Ranking`), usage (`UsageBook`), Run's commands and list (`RunTargets`, `RunHistory`), the shortcut (`Shortcut`, `WinKeyTap`), placement, settings, the cached app list, the startup command |
